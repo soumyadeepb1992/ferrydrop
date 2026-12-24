@@ -70,6 +70,8 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: 30
+      - run: .github/scripts/check-android-app.sh FerryDrop-test.apk
+        timeout-minutes: 15
 
   # The downloads are for testing. Windows and macOS warn about them, because
   # nothing is signed yet.
