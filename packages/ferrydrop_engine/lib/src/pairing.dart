@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -28,6 +29,8 @@ class PairingInvite {
     if (uri.scheme != 'ferrydrop' ||
         uri.host != 'pair' ||
         hosts.isEmpty ||
+        hosts.length > maxHosts ||
+        !hosts.every(_isIPv4) ||
         port < 1 ||
         port > 65535) {
       throw const FormatException('Not a FerryDrop code');
@@ -41,6 +44,13 @@ class PairingInvite {
       secret: fromHex(uri.queryParameters['s'] ?? '', secretLength),
     );
   }
+
+  /// Anyone can make a QR code, so it must not lead to a website or make this
+  /// device try a long list of addresses.
+  static const maxHosts = 8;
+
+  static bool _isIPv4(String host) =>
+      InternetAddress.tryParse(host)?.type == InternetAddressType.IPv4;
 
   /// The addresses to try. A laptop can have several.
   final List<String> hosts;

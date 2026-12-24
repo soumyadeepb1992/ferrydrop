@@ -137,6 +137,19 @@ class BrowserSessionNotifier extends Notifier<BrowserSession> {
     await ref.read(keepAwakeProvider).stop(this);
   }
 
+  /// See `AppReceiverNotifier.checkAfterBackground`. The browser would not trust
+  /// a new session, so the user has to start again.
+  Future<void> checkAfterBackground() async {
+    final share = _share;
+    if (share == null || await share.isReachable() || share != _share) return;
+    await stop();
+    state = const SessionOff(
+      problem:
+          'Sharing stopped because FerryDrop was in the background. Start it '
+          'again, and keep the app on the screen.',
+    );
+  }
+
   void createInvite() => unawaited(_share?.createInvite());
 
   void removeFile(String id) => unawaited(_share?.removeFile(id));

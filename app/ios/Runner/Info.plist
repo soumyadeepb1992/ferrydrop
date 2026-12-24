@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Ferrydrop</string>
+	<string>FerryDrop</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -70,7 +70,15 @@
 	<array>
 		<string>_ferrydrop._tcp</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>FerryDrop uses the camera to scan another device's QR code.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>FerryDrop saves the photos and videos you receive to Photos.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>FerryDrop uses your local network to find nearby devices and send files straight to them.</string>
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 </dict>
 </plist>

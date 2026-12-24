@@ -107,6 +107,29 @@ void main() {
     expect(await event<(String, String)>(), ('Alice', 'hi'));
   });
 
+  test('pairs with a QR code', () async {
+    final invite = await receiver.createInvite(['127.0.0.1']);
+    final device = await sender.pairWithInvite(PairingInvite.parse('$invite'));
+    expect(
+      await sender.isPaired(
+        host: '127.0.0.1',
+        port: receiver.port,
+        device: device,
+      ),
+      isTrue,
+    );
+    await expectLater(
+      sender.pairWithInvite(invite),
+      failsWith(TransferFailure.notPaired),
+    );
+  });
+
+  test('knows whether it can be reached', () async {
+    expect(await receiver.isReachable(), isTrue);
+    await receiver.stop();
+    expect(await receiver.isReachable(), isFalse);
+  });
+
   test('passes on failures', () async {
     await expectLater(
       sender.identify(['127.0.0.1'], 1),

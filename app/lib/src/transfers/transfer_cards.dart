@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../common/format.dart';
+import '../platform/device_platform.dart';
 import 'failure_text.dart';
 import 'transfers.dart';
 
@@ -19,6 +20,7 @@ class TransferCards extends ConsumerWidget {
         if (transfer.isIncoming == isIncoming)
           _TransferCard(
             transfer,
+            platform: ref.watch(devicePlatformProvider),
             onCancel: () =>
                 ref.read(transfersProvider.notifier).cancel(transfer.id),
           ),
@@ -27,9 +29,14 @@ class TransferCards extends ConsumerWidget {
 }
 
 class _TransferCard extends StatelessWidget {
-  const _TransferCard(this.transfer, {required this.onCancel});
+  const _TransferCard(
+    this.transfer, {
+    required this.platform,
+    required this.onCancel,
+  });
 
   final Transfer transfer;
+  final DevicePlatform platform;
   final VoidCallback onCancel;
 
   String get _status {
@@ -38,7 +45,7 @@ class _TransferCard extends StatelessWidget {
       TransferState.waiting => 'Waiting for $name to accept',
       TransferState.moving => _progress,
       TransferState.done when transfer.isIncoming =>
-        'Saved in Downloads, under FerryDrop',
+        'Saved ${platform.savedPlace}',
       TransferState.done => 'Sent to $name',
       TransferState.stopped => switch (transfer.failure) {
         final failure? => explainFailure(failure),
@@ -79,6 +86,8 @@ class _TransferCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(_status),
+          if (transfer.isRunning && platform.mustStayOnScreen)
+            const Text('Keep FerryDrop on the screen until this ends.'),
           if (transfer.state == TransferState.moving) ...[
             const SizedBox(height: 8),
             LinearProgressIndicator(

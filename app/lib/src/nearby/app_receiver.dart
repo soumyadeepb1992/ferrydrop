@@ -162,6 +162,24 @@ class AppReceiverNotifier extends Notifier<ReceiverStatus> {
     if (ref.mounted) state = const ReceiverOff();
   }
 
+  /// Creates the text of a QR code that pairs another device with this one. Null
+  /// if this device is not receiving.
+  Future<String?> createInvite() async =>
+      (await _receiver?.createInvite(_addresses))?.toString();
+
+  /// iOS can close the connections of an app that was in the background, without
+  /// telling it. Starts again if that happened.
+  Future<void> checkAfterBackground() => _inOrder(() async {
+    final receiver = _receiver;
+    if (receiver == null) return;
+    if (await receiver.isReachable()) {
+      await _announce();
+    } else {
+      await _stop();
+      await _start();
+    }
+  });
+
   Future<List<String>> _findAddresses() async => [
     for (final address in await ref.read(localAddressesProvider)())
       address.address,

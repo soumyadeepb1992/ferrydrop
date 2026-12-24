@@ -66,12 +66,20 @@ void main() {
     });
 
     test('refuses text that is not an invite', () {
+      final rest = 'f=${'00' * 32}&s=${'00' * 32}';
+      expect(
+        PairingInvite.parse('ferrydrop://pair?h=10.0.0.1&p=80&$rest').hosts,
+        ['10.0.0.1'],
+      );
       for (final text in [
         '',
         'https://example.com',
         'ferrydrop://pair',
         'ferrydrop://pair?h=10.0.0.1&p=99999&f=00&s=00',
         'ferrydrop://pair?h=10.0.0.1&p=80&f=00&s=00',
+        // Addresses that a device nearby cannot have.
+        'ferrydrop://pair?h=example.com&p=80&$rest',
+        'ferrydrop://pair?${'h=10.0.0.1&' * 9}p=80&$rest',
       ]) {
         expect(() => PairingInvite.parse(text), throwsFormatException);
       }

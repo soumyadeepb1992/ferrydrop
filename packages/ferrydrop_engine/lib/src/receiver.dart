@@ -126,12 +126,16 @@ class Receiver {
     final secret = newSecret();
     _invite = (secret: secret, expires: DateTime.now().add(lifetime));
     return PairingInvite(
-      hosts: addresses,
+      hosts: addresses.take(PairingInvite.maxHosts).toList(),
       port: port,
       fingerprint: identity.fingerprint,
       secret: secret,
     );
   }
+
+  /// Whether this device still accepts connections. iOS can take that away while
+  /// the app is in the background.
+  Future<bool> isReachable() => acceptsConnections(port);
 
   Future<void> _handle(HttpRequest request) => answerRequest(request, _answer);
 

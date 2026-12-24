@@ -1,13 +1,17 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../history/history_screen.dart';
 import '../nearby/app_receiver.dart';
+import '../platform/device_platform.dart';
 import '../questions/question_dialog.dart';
 import '../questions/questions.dart';
 import '../receive/receive_screen.dart';
 import '../send/send_screen.dart';
 import '../settings/settings_screen.dart';
+import '../sharing/browser_session.dart';
 import '../texts/received_texts.dart';
 import '../transfers/transfers.dart';
 
@@ -59,6 +63,26 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   static const _receiveIndex = 1;
 
   int _selected = 0;
+
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onResume: _onResume);
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  void _onResume() {
+    if (!ref.read(devicePlatformProvider).mustStayOnScreen) return;
+    unawaited(ref.read(appReceiverProvider.notifier).checkAfterBackground());
+    unawaited(ref.read(browserSessionProvider.notifier).checkAfterBackground());
+  }
 
   void _select(int index) => setState(() => _selected = index);
 

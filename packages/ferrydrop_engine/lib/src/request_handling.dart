@@ -3,6 +3,21 @@ import 'dart:io';
 
 import 'protocol.dart';
 
+/// Whether something on this device listens on [port].
+Future<bool> acceptsConnections(int port) async {
+  try {
+    final socket = await Socket.connect(
+      InternetAddress.loopbackIPv4,
+      port,
+      timeout: const Duration(seconds: 2),
+    );
+    socket.destroy();
+    return true;
+  } on SocketException {
+    return false;
+  }
+}
+
 /// Runs [handler] and sends its answer, or the reason why it failed.
 ///
 /// Never throws, because a hostile request must not be able to stop the app.

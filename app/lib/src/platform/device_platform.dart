@@ -9,9 +9,11 @@ import 'package:path_provider/path_provider.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 final devicePlatformProvider = Provider<DevicePlatform>(
-  (ref) => defaultTargetPlatform == TargetPlatform.android
-      ? AndroidPlatform()
-      : const DevicePlatform(),
+  (ref) => switch (defaultTargetPlatform) {
+    TargetPlatform.android => const AndroidPlatform(),
+    TargetPlatform.iOS => const IosPlatform(),
+    _ => const DevicePlatform(),
+  },
 );
 
 /// Shown when `receivedFilesFolder` fails.
@@ -44,6 +46,21 @@ class DevicePlatform {
       await SendableFile.fromFile(File(file.path)),
   ];
 
+  /// Whether this device has a camera that [scanQrCode] can use.
+  bool get canScan => false;
+
+  /// Shows the camera until it sees a QR code. Null if the user cancels.
+  ///
+  /// Throws a [PlatformException] if the camera does not work. Its code is
+  /// `denied` if the user does not allow it.
+  Future<String?> scanQrCode() => throw UnsupportedError('No camera');
+
+  /// Where the user finds received files, to complete a sentence.
+  String get savedPlace => 'in Downloads, under FerryDrop';
+
+  /// Whether the system soon stops transfers when the app is not on the screen.
+  bool get mustStayOnScreen => false;
+
   /// The folder for received files, asking for permission if necessary.
   ///
   /// Throws a [FileSystemException] if there is none or the user refuses.
@@ -71,13 +88,72 @@ class DevicePlatform {
   Future<void> showInGallery(List<File> files) async {}
 }
 
-class AndroidPlatform extends DevicePlatform {
-  static const _platform = MethodChannel('ferrydrop/platform');
-  static const _files = MethodChannel('ferrydrop/files');
+const _platform = MethodChannel('ferrydrop/platform');
+
+/// Lets the engine's isolate call the system's own code.
+void Function() _allowPlatformCalls(RootIsolateToken token) =>
+    () => BackgroundIsolateBinaryMessenger.ensureInitialized(token);
+
+/// What the Kotlin and Swift code have in common.
+abstract class _PhonePlatform extends DevicePlatform {
+  const _PhonePlatform();
 
   @override
   Future<String> defaultDeviceName() async =>
       (await _platform.invokeMethod<String>('deviceName'))!;
+
+  @override
+  bool get canScan => true;
+
+  @override
+  Future<String?> scanQrCode() => _platform.invokeMethod('scanQrCode');
+
+  @override
+  void Function() get engineSetUp =>
+      _allowPlatformCalls(RootIsolateToken.instance!);
+
+  @override
+  Future<void> startKeepingAwake() =>
+      _platform.invokeMethod('startKeepingAwake');
+
+  @override
+  Future<void> stopKeepingAwake() => _platform.invokeMethod('stopKeepingAwake');
+
+  @override
+  Future<void> showInGallery(List<File> files) => _platform.invokeMethod(
+    'showInGallery',
+    [for (final file in files) file.path],
+  );
+}
+
+class IosPlatform extends _PhonePlatform {
+  const IosPlatform();
+
+  @override
+  Future<List<SendableFile>> pickFiles() async => [
+    for (final path in (await _platform.invokeListMethod<String>('pickFiles'))!)
+      await SendableFile.fromFile(File(path)),
+  ];
+
+  @override
+  String get savedPlace => 'in Photos or in the Files app, under FerryDrop';
+
+  @override
+  bool get mustStayOnScreen => true;
+
+  /// The Files app shows this folder under the app's name.
+  @override
+  Future<Directory> receivedFilesFolder() => getApplicationDocumentsDirectory();
+
+  @override
+  Future<int?> freeSpace(Directory folder) =>
+      _platform.invokeMethod<int>('freeSpace', folder.path);
+}
+
+class AndroidPlatform extends _PhonePlatform {
+  const AndroidPlatform();
+
+  static const _files = MethodChannel('ferrydrop/files');
 
   @override
   Future<List<SendableFile>> pickFiles() async {
@@ -120,13 +196,6 @@ class AndroidPlatform extends DevicePlatform {
   }
 
   @override
-  void Function() get engineSetUp => _setUpFor(RootIsolateToken.instance!);
-
-  /// Lets the engine's isolate call the Kotlin code.
-  static void Function() _setUpFor(RootIsolateToken token) =>
-      () => BackgroundIsolateBinaryMessenger.ensureInitialized(token);
-
-  @override
   Future<Directory> receivedFilesFolder() async {
     try {
       final downloads = await _platform.invokeMethod<String>('downloadsFolder');
@@ -139,19 +208,6 @@ class AndroidPlatform extends DevicePlatform {
   @override
   Future<int?> freeSpace(Directory folder) =>
       _files.invokeMethod<int>('freeSpace', folder.path);
-
-  @override
-  Future<void> startKeepingAwake() =>
-      _platform.invokeMethod('startKeepingAwake');
-
-  @override
-  Future<void> stopKeepingAwake() => _platform.invokeMethod('stopKeepingAwake');
-
-  @override
-  Future<void> showInGallery(List<File> files) => _platform.invokeMethod(
-    'showInGallery',
-    [for (final file in files) file.path],
-  );
 }
 
 /// For the engine. A function of its own, so that the engine's isolate copies

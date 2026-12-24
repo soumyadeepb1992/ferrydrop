@@ -6,6 +6,7 @@ import '../common/section_card.dart';
 import '../nearby/connect_dialog.dart';
 import '../nearby/discovery.dart';
 import '../nearby/identity.dart';
+import '../nearby/qr_pairing.dart';
 import '../platform/device_platform.dart';
 import '../sharing/browser_session.dart';
 import '../sharing/browser_session_view.dart';
@@ -46,8 +47,9 @@ class _NearbyCard extends ConsumerWidget {
   Future<void> _sendTo(
     BuildContext context,
     WidgetRef ref,
-    NearbyDevice target,
-  ) async {
+    NearbyDevice target, {
+    PairingInvite? invite,
+  }) async {
     // Read now, because the user may be on another screen by the time they
     // have chosen their files.
     final messenger = ScaffoldMessenger.of(context);
@@ -55,7 +57,7 @@ class _NearbyCard extends ConsumerWidget {
     final transfers = ref.read(transfersProvider.notifier);
     final senderReady = ref.read(senderProvider.future);
 
-    final choice = await connectTo(context, target);
+    final choice = await connectTo(context, target, invite: invite);
     if (choice == null) return;
     final ((:host, :port, :device), action) = choice;
     final sender = await senderReady;
@@ -91,6 +93,21 @@ class _NearbyCard extends ConsumerWidget {
     }
   }
 
+  Future<void> _scan(BuildContext context, WidgetRef ref) async {
+    final invite = await scanInvite(
+      ScaffoldMessenger.of(context),
+      ref.read(devicePlatformProvider),
+    );
+    if (invite == null || !context.mounted) return;
+    final target = NearbyDevice(
+      id: NearbyDevice.idOf(invite.fingerprint),
+      name: 'the other device',
+      addresses: invite.hosts,
+      port: invite.port,
+    );
+    await _sendTo(context, ref, target, invite: invite);
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final nearby = ref.watch(nearbyDevicesProvider);
@@ -108,6 +125,12 @@ class _NearbyCard extends ConsumerWidget {
         _ => null,
       },
       actions: [
+        if (ref.watch(devicePlatformProvider).canScan)
+          TextButton.icon(
+            onPressed: () => _scan(context, ref),
+            icon: const Icon(Icons.qr_code_scanner),
+            label: const Text('Scan a QR code'),
+          ),
         TextButton.icon(
           onPressed: () async {
             final target = await askForAddress(context);

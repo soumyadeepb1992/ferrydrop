@@ -142,6 +142,9 @@ class BrowserShare {
     }
   }
 
+  /// See [Receiver.isReachable].
+  Future<bool> isReachable() => acceptsConnections(_server.port);
+
   Future<void> stop() async {
     _inviteTimer?.cancel();
     _invite = null;
