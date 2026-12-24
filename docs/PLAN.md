@@ -22,7 +22,6 @@ Safari, before the iPhone app exists.
 
 | When | What | Why |
 | --- | --- | --- |
-| Before 3 | Choose how browser mode is secured | See [the options](ARCHITECTURE.md#browser-mode) |
 | Before testing 5 | A paid Apple developer account | Without a Mac, TestFlight is the practical way onto an iPhone |
 | Before 8 | A Google Play developer account | To publish on Google Play |
 | Before 8 | A name and trademark check | Only a quick search has been done for "FerryDrop" |

@@ -99,7 +99,7 @@ default, uses a link that works once and expires, and still asks before
 accepting files.
 
 Browsers trust only certificates issued by known authorities, and those are not
-issued for addresses such as `192.168.1.20`. That leaves three options:
+issued for addresses such as `192.168.1.20`. That left three options:
 
 | | A. HTTPS with a warning | B. Plain HTTP | C. HTTP, encrypted by the page |
 | --- | --- | --- | --- |
@@ -109,9 +109,10 @@ issued for addresses such as `192.168.1.20`. That leaves three options:
 | Large files | Work | Work | Limited, because the browser must hold a download in memory to decrypt it |
 | Managed laptops | May forbid clicking past the warning | More likely to work | More likely to work |
 
-**Recommendation: A.** It protects against the most likely threat on shared Wi-Fi
-and has no size limit. If the owner's laptop blocks it, B can be added as an
-explicit choice, with a warning to use it only on a private hotspot.
+**Decision: A**, chosen by the owner on 24 December 2026. It protects against the
+most likely threat on shared Wi-Fi and has no size limit. If the owner's laptop
+blocks it, B can be added as an explicit choice, with a warning to use it only on
+a private hotspot.
 
 ## Platform notes
 
