@@ -1,0 +1,14 @@
+.dart_tool/
+build/
+coverage/
+.idea/
+*.iml
+.DS_Store
+
+# Signing material must never be committed.
+*.jks
+*.keystore
+*.p12
+*.p8
+*.mobileprovision
+key.properties

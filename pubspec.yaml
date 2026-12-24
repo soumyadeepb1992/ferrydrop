@@ -1,0 +1,9 @@
+name: ferrydrop_workspace
+publish_to: none
+
+environment:
+  sdk: ^3.14.4
+
+workspace:
+  - app
+  - packages/ferrydrop_engine
