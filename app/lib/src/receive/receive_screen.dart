@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../common/section_card.dart';
 import '../nearby/app_receiver.dart';
+import '../nearby/qr_pairing.dart';
 import '../settings/device_name_provider.dart';
 import '../sharing/browser_session.dart';
 import '../sharing/browser_session_view.dart';
@@ -59,6 +60,12 @@ class _VisibilityCard extends ConsumerWidget {
           TextButton(
             onPressed: () => notifier.setVisible(true),
             child: const Text('Try again'),
+          ),
+        if (status case ReceiverOn(addresses: [_, ...]))
+          TextButton.icon(
+            onPressed: () => showInvite(context),
+            icon: const Icon(Icons.qr_code),
+            label: const Text('Show a QR code'),
           ),
       ],
       children: [

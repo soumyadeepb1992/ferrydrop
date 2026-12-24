@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "io.github.soumyadeepb1992.ferrydrop"
+    namespace = "app.ferrydrop.transfer"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -16,7 +16,7 @@ android {
 
     defaultConfig {
         // Google Play and the App Store make this permanent after the first release.
-        applicationId = "io.github.soumyadeepb1992.ferrydrop"
+        applicationId = "app.ferrydrop.transfer"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -60,4 +60,9 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    // Scans QR codes on the phone itself, without Google's services.
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 }

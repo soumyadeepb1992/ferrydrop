@@ -3,9 +3,12 @@ import 'dart:async';
 import 'package:ferrydrop/src/common/format.dart';
 import 'package:ferrydrop/src/nearby/app_receiver.dart';
 import 'package:ferrydrop/src/nearby/connect_dialog.dart';
+import 'package:ferrydrop/src/nearby/identity.dart';
 import 'package:ferrydrop/src/questions/questions.dart';
 import 'package:ferrydrop/src/sharing/browser_session.dart';
+import 'package:ferrydrop/src/sharing/qr_code.dart';
 import 'package:ferrydrop_engine/ferrydrop_engine.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,6 +16,34 @@ import 'package:shared_preferences_platform_interface/in_memory_shared_preferenc
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 import 'support/app.dart';
+
+final _otherDevice = PairedDevice(
+  fingerprint: 'ab' * 32,
+  name: 'Tablet',
+  sharedKey: Uint8List(32),
+);
+
+/// Finds a device with [fingerprint] at every address.
+class _FakeSender implements BackgroundSender {
+  _FakeSender(this.fingerprint, {this.isUsed = false});
+
+  final String fingerprint;
+
+  /// Whether the QR code has been used before.
+  final bool isUsed;
+
+  @override
+  Future<FoundPeer> identify(List<String> hosts, int port) async =>
+      (host: hosts.first, port: port, fingerprint: fingerprint, name: 'Tablet');
+
+  @override
+  Future<PairedDevice> pairWithInvite(PairingInvite invite) async => isUsed
+      ? throw const TransferException(TransferFailure.notPaired)
+      : _otherDevice;
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 ThemeMode? _themeMode(WidgetTester tester) =>
     tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode;
@@ -286,6 +317,63 @@ void main() {
       semantics.dispose();
     });
   }
+
+  group('pairing with a QR code', () {
+    Future<void> scan(
+      WidgetTester tester,
+      Object? scanned, {
+      BackgroundSender? sender,
+    }) async {
+      final platform = FakePlatform()..scanned = scanned;
+      await pumpApp(tester, platform: platform, sender: sender);
+      await tester.tap(find.text('Scan a QR code'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('shows a code until a device has used it', (tester) async {
+      await pumpApp(tester);
+      await _open(tester, 'Receive');
+      await tester.tap(find.text('Show a QR code'));
+      await tester.pumpAndSettle();
+      expect(find.byType(QrCodeView), findsOneWidget);
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(QrCodeView)),
+      );
+      await container.read(pairedDevicesProvider.notifier).save(_otherDevice);
+      await tester.pumpAndSettle();
+      expect(find.byType(QrCodeView), findsNothing);
+      expect(find.text('Paired with Tablet'), findsOneWidget);
+    });
+
+    testWidgets('explains what went wrong', (tester) async {
+      await scan(tester, null);
+      expect(find.byType(SnackBar), findsNothing);
+      await scan(tester, 'https://example.com');
+      expect(find.textContaining('not a pairing code'), findsOneWidget);
+      await scan(tester, PlatformException(code: 'denied'));
+      expect(find.textContaining('Allow FerryDrop'), findsOneWidget);
+    });
+
+    testWidgets('needs no digits', (tester) async {
+      await scan(tester, exampleInvite, sender: _FakeSender('ab' * 32));
+      expect(find.text('Send to Tablet'), findsOneWidget);
+    });
+
+    testWidgets('refuses a used code and another device', (tester) async {
+      await scan(
+        tester,
+        exampleInvite,
+        sender: _FakeSender('ab' * 32, isUsed: true),
+      );
+      expect(find.textContaining('already used'), findsOneWidget);
+      expect(find.text('Try again'), findsNothing);
+      // The start is the same, so only the full fingerprint tells them apart.
+      final other = 'ab' * 31 + 'cd';
+      await scan(tester, exampleInvite, sender: _FakeSender(other));
+      expect(find.textContaining('A different device'), findsOneWidget);
+    });
+  });
 
   test('formats sizes and times', () {
     expect(formatSize(0), '0 bytes');

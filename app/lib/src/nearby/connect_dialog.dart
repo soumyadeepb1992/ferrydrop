@@ -32,13 +32,16 @@ enum PeerAction { sendFiles, sendText }
 
 /// Connects to a device, pairs with it if necessary, and asks what to send.
 /// Returns null if the user changes their mind.
+///
+/// With an [invite] from the device's QR code, nobody has to compare digits.
 Future<(Peer, PeerAction)?> connectTo(
   BuildContext context,
-  NearbyDevice device,
-) => showDialog<(Peer, PeerAction)>(
+  NearbyDevice device, {
+  PairingInvite? invite,
+}) => showDialog<(Peer, PeerAction)>(
   context: context,
   barrierDismissible: false,
-  builder: (_) => _ConnectDialog(device),
+  builder: (_) => _ConnectDialog(device, invite),
 );
 
 /// Asks for the address of a device that cannot be found automatically. The
@@ -90,15 +93,17 @@ class _Ready extends _Step {
 }
 
 class _Failed extends _Step {
-  const _Failed(this.explanation);
+  const _Failed(this.explanation, {this.canRetry = true});
 
   final String explanation;
+  final bool canRetry;
 }
 
 class _ConnectDialog extends ConsumerStatefulWidget {
-  const _ConnectDialog(this.target);
+  const _ConnectDialog(this.target, this.invite);
 
   final NearbyDevice target;
+  final PairingInvite? invite;
 
   @override
   ConsumerState<_ConnectDialog> createState() => _ConnectDialogState();
@@ -147,7 +152,9 @@ class _ConnectDialogState extends ConsumerState<_ConnectDialog> {
     final target = widget.target;
     final sender = await ref.read(senderProvider.future);
     final found = await sender.identify(target.addresses, target.port);
-    if (target.id.isNotEmpty && !target.isOwnedBy(found.fingerprint)) {
+    final expected = widget.invite?.fingerprint ?? found.fingerprint;
+    if (found.fingerprint != expected ||
+        target.id.isNotEmpty && !target.isOwnedBy(found.fingerprint)) {
       throw const TransferException(TransferFailure.wrongDevice);
     }
     if (!mounted) return;
@@ -156,14 +163,31 @@ class _ConnectDialogState extends ConsumerState<_ConnectDialog> {
     final device = await ref
         .read(pairedDevicesProvider.notifier)
         .find(found.fingerprint);
-    // The other device may have forgotten this one.
-    if (device != null &&
+    // A code always pairs again, so that the device showing it can close it.
+    // Otherwise, the other device may have forgotten this one.
+    if (widget.invite == null &&
+        device != null &&
         await sender.isPaired(
           host: found.host,
           port: found.port,
           device: device,
         )) {
       _finish(device);
+      return;
+    }
+    if (widget.invite case final invite?) {
+      try {
+        _finish(await sender.pairWithInvite(invite));
+      } on TransferException catch (error) {
+        if (error.failure != TransferFailure.notPaired) rethrow;
+        _show(
+          _Failed(
+            'This QR code has expired or was already used. Show a new one on '
+            '$_name, then scan again.',
+            canRetry: false,
+          ),
+        );
+      }
       return;
     }
     final attempt = await sender.pair(found.host, found.port);
@@ -244,13 +268,14 @@ class _ConnectDialogState extends ConsumerState<_ConnectDialog> {
         ),
         actions: [close],
       ),
-      _Failed(:final explanation) => AlertDialog(
+      _Failed(:final explanation, :final canRetry) => AlertDialog(
         scrollable: true,
         title: const Text('Not connected'),
         content: Text(explanation),
         actions: [
           close,
-          FilledButton(onPressed: _retry, child: const Text('Try again')),
+          if (canRetry)
+            FilledButton(onPressed: _retry, child: const Text('Try again')),
         ],
       ),
     };

@@ -8,7 +8,7 @@ set -euo pipefail
 
 apk=$1
 emulator_apk=$2
-package=io.github.soumyadeepb1992.ferrydrop
+package=app.ferrydrop.transfer
 image='system-images;android-30;google_apis;x86_64'
 tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
 manager=$ANDROID_HOME/cmdline-tools/latest/bin
@@ -59,6 +59,19 @@ sleep 25
 echo 'On the screen:'
 "$adb" shell cat /sdcard/screen.xml |
   grep -oE '(text|content-desc)="[^"]+"' || true
+
+# Opens the QR scanner, which is a separate screen that Flutter does not test.
+"$adb" shell pm grant "$package" android.permission.CAMERA
+read -r x y < <("$adb" shell cat /sdcard/screen.xml |
+  grep -oE 'content-desc="Scan a QR code"[^>]*bounds="[^"]+"' |
+  grep -oE '[0-9]+' | tail -4 | xargs |
+  awk '{ print int(($1 + $3) / 2), int(($2 + $4) / 2) }')
+"$adb" shell input tap "$x" "$y"
+sleep 8
+"$adb" shell dumpsys activity activities |
+  grep -E 'ResumedActivity.*CaptureActivity' ||
+  { echo 'The QR scanner did not open.'; exit 1; }
+"$adb" logcat -d -s flutter:V AndroidRuntime:E DEBUG:F >app.log
 
 "$adb" shell pidof "$package" || { echo 'The app closed itself.'; exit 1; }
 if grep -E 'FATAL EXCEPTION|Fatal signal|Unhandled Exception' app.log; then

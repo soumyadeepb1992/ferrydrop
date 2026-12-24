@@ -44,6 +44,15 @@ class DevicePlatform {
       await SendableFile.fromFile(File(file.path)),
   ];
 
+  /// Whether this device has a camera that [scanQrCode] can use.
+  bool get canScan => false;
+
+  /// Shows the camera until it sees a QR code. Null if the user cancels.
+  ///
+  /// Throws a [PlatformException] if the camera does not work. Its code is
+  /// `denied` if the user does not allow it.
+  Future<String?> scanQrCode() => throw UnsupportedError('No camera');
+
   /// The folder for received files, asking for permission if necessary.
   ///
   /// Throws a [FileSystemException] if there is none or the user refuses.
@@ -78,6 +87,12 @@ class AndroidPlatform extends DevicePlatform {
   @override
   Future<String> defaultDeviceName() async =>
       (await _platform.invokeMethod<String>('deviceName'))!;
+
+  @override
+  bool get canScan => true;
+
+  @override
+  Future<String?> scanQrCode() => _platform.invokeMethod('scanQrCode');
 
   @override
   Future<List<SendableFile>> pickFiles() async {

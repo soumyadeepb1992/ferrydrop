@@ -1,4 +1,4 @@
-package io.github.soumyadeepb1992.ferrydrop
+package app.ferrydrop.transfer
 
 import android.app.Notification
 import android.app.NotificationChannel
