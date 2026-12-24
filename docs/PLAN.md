@@ -22,11 +22,13 @@ Safari, before the iPhone app exists.
 
 | File | For | Notes |
 | --- | --- | --- |
-| `FerryDrop.apk` | Installing directly on your own phones | Signed with a permanent key, so a new version installs over the old one |
+| `FerryDrop.apk` | Installing directly on your own phones | Already available as `FerryDrop-test.apk`. Signed with a permanent key, so a new version installs over the old one |
 | `FerryDrop.aab` | Uploading to Google Play | An app bundle, the format that Google Play requires for new apps. It cannot be installed directly |
 
 GitHub builds both from the same code. The signing key is kept in the
-repository's encrypted secrets and never in the code. Google Play signs its own
+repository's encrypted secrets, as `ANDROID_SIGNING_KEY`, and never in the code.
+The owner keeps a private copy, because without it no update can install over the
+app. Google Play signs its own
 copies with a key that Google holds, so a phone may have to uninstall one before
 it can install the other. The app ID cannot change after the first upload, so the
 owner confirms it before then.

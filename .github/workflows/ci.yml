@@ -60,8 +60,23 @@ jobs:
         with:
           flutter-version-file: .fvmrc
           cache: true
-      - run: flutter build apk --release --target-platform android-arm,android-arm64 --build-number ${{ github.run_number }}
+      # The secret holds the key's password, a dot, and the key file in base64.
+      - name: Build the app for phones
         working-directory: app
+        env:
+          SIGNING_KEY: ${{ secrets.ANDROID_SIGNING_KEY }}
+        run: |
+          if [ -n "$SIGNING_KEY" ]; then
+            export FERRYDROP_KEYSTORE="$RUNNER_TEMP/ferrydrop.p12"
+            export FERRYDROP_KEYSTORE_PASSWORD="${SIGNING_KEY%%.*}"
+            echo "::add-mask::$FERRYDROP_KEYSTORE_PASSWORD"
+            trap 'rm -f "$FERRYDROP_KEYSTORE"' EXIT
+            printf '%s' "${SIGNING_KEY#*.}" | base64 --decode >"$FERRYDROP_KEYSTORE"
+          else
+            echo '::warning::Signed with a temporary key, so it cannot update an installed app.'
+          fi
+          unset SIGNING_KEY
+          flutter build apk --release --target-platform android-arm,android-arm64 --build-number ${{ github.run_number }}
       - run: mv app/build/app/outputs/flutter-apk/app-release.apk FerryDrop-test.apk
       # Uploaded without a zip so that a phone can open the download directly.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

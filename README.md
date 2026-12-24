@@ -41,9 +41,9 @@ Nothing needs installing on your computer. GitHub builds the app.
 
 Received files are in Downloads, in the FerryDrop folder.
 
-Uninstall the previous test version first. Each test build is signed with a
-temporary key, so Android will not install one over another. Milestone 8 adds a
-permanent key.
+New versions install over the old one and keep your settings and paired devices.
+Only versions made before the permanent signing key, in December 2026, must be
+uninstalled first.
 
 Google is introducing checks on apps from unregistered developers, so some
 phones may show
