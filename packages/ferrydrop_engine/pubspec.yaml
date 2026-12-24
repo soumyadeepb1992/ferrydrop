@@ -1,12 +1,17 @@
 name: ferrydrop_engine
 description: The FerryDrop transfer engine. Pure Dart, with no UI code.
 publish_to: none
-version: 0.1.0
+version: 0.2.0
 
 environment:
   sdk: ^3.14.4
 
 resolution: workspace
+
+dependencies:
+  crypto: ^3.0.8
+  path: ^1.9.1
+  pointycastle: ^4.0.0
 
 dev_dependencies:
   lints: ^6.0.0

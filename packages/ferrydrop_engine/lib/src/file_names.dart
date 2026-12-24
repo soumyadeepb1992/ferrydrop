@@ -28,7 +28,7 @@ String safeFileName(String untrusted) =>
 /// Turns a relative path chosen by the sending device into safe segments,
 /// for receiving a folder.
 ///
-/// Throws a [FormatException] if the path is absolute or tries to leave the
+/// Throws a [FormatException] if the path is empty, is absolute or tries to leave the
 /// destination folder. An honest sender never produces such a path, so the
 /// transfer should be refused rather than repaired.
 List<String> safeRelativePath(String untrusted) {
@@ -37,13 +37,14 @@ List<String> safeRelativePath(String untrusted) {
       segments.first.isEmpty || RegExp(r'^[A-Za-z]:').hasMatch(untrusted);
   // Windows ignores trailing dots and spaces, so ".. " also means "..".
   final escapes = segments.any((s) => RegExp(r'^\s*\.\.[. ]*$').hasMatch(s));
-  if (isAbsolute || escapes) {
-    throw FormatException('Unsafe path from sender', untrusted);
-  }
-  return [
+  final safe = [
     for (final segment in segments)
       if (segment.isNotEmpty && segment != '.') _safeSegment(segment),
   ];
+  if (isAbsolute || escapes || safe.isEmpty) {
+    throw FormatException('Unsafe path from sender', untrusted);
+  }
+  return safe;
 }
 
 /// Returns [name], or "name (1).ext", "name (2).ext" and so on until [isTaken]
