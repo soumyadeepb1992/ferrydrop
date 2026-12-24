@@ -6,11 +6,29 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 final devicePlatformProvider = Provider<DevicePlatform>(
   (ref) => defaultTargetPlatform == TargetPlatform.android
       ? AndroidPlatform()
       : const DevicePlatform(),
+);
+
+/// Shown when `receivedFilesFolder` fails.
+const storageProblem =
+    'FerryDrop cannot save files to Downloads. Allow it to use storage in the '
+    'system settings, then try again.';
+
+/// Shown when the system's storage for keys fails.
+const secureStorageProblem =
+    'FerryDrop cannot reach the place where this system keeps passwords. '
+    'Unlock it, for example by signing in again, then try again.';
+
+/// Runs the transfer engine. It starts when first needed.
+final engineProvider = FutureProvider<BackgroundEngine>(
+  (ref) => BackgroundEngine.start(
+    setUp: ref.watch(devicePlatformProvider).engineSetUp,
+  ),
 );
 
 /// What the app needs from the operating system. This version suits computers.
@@ -37,13 +55,17 @@ class DevicePlatform {
     return Directory('${downloads.path}/FerryDrop').create(recursive: true);
   }
 
-  /// The free bytes in [folder], or null if unknown.
+  /// Prepares the engine's isolate, where files are read.
+  void Function()? get engineSetUp => null;
+
+  /// The free bytes in [folder], or null if unknown. Also works in the engine's
+  /// isolate.
   Future<int?> freeSpace(Directory folder) async => null;
 
   /// Keeps transfers running when the app is not on the screen.
-  Future<void> startKeepingAwake() async {}
+  Future<void> startKeepingAwake() => WakelockPlus.enable();
 
-  Future<void> stopKeepingAwake() async {}
+  Future<void> stopKeepingAwake() => WakelockPlus.disable();
 
   /// Makes other apps, such as the photo gallery, notice new files.
   Future<void> showInGallery(List<File> files) async {}
@@ -64,15 +86,20 @@ class AndroidPlatform extends DevicePlatform {
     );
     return [
       for (final file in picked!)
-        SendableFile(
-          path: file['name']! as String,
-          size: file['size']! as int,
-          open: (start) => _read(file['uri']! as String, start),
+        _sendable(
+          file['uri']! as String,
+          file['name']! as String,
+          file['size']! as int,
         ),
     ];
   }
 
-  Stream<List<int>> _read(String uri, int start) async* {
+  // These two are static because the engine's isolate gets a copy of whatever
+  // they refer to.
+  static SendableFile _sendable(String uri, String name, int size) =>
+      SendableFile(path: name, size: size, open: (start) => _read(uri, start));
+
+  static Stream<List<int>> _read(String uri, int start) async* {
     try {
       final handle = await _files.invokeMethod<int>('open', {
         'uri': uri,
@@ -91,6 +118,13 @@ class AndroidPlatform extends DevicePlatform {
       throw FileSystemException(error.message ?? 'Could not read the file');
     }
   }
+
+  @override
+  void Function() get engineSetUp => _setUpFor(RootIsolateToken.instance!);
+
+  /// Lets the engine's isolate call the Kotlin code.
+  static void Function() _setUpFor(RootIsolateToken token) =>
+      () => BackgroundIsolateBinaryMessenger.ensureInitialized(token);
 
   @override
   Future<Directory> receivedFilesFolder() async {
@@ -119,3 +153,11 @@ class AndroidPlatform extends DevicePlatform {
     [for (final file in files) file.path],
   );
 }
+
+/// For the engine. A function of its own, so that the engine's isolate copies
+/// only these two objects.
+Future<int?> Function() freeSpaceOf(
+  DevicePlatform platform,
+  Directory folder,
+) =>
+    () => platform.freeSpace(folder);

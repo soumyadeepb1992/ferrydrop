@@ -50,6 +50,11 @@ button:disabled { opacity: .5; cursor: default; }
   border: 1px solid var(--line); border-radius: 8px;
   background: var(--page); color: var(--text); font: 24px ui-monospace, monospace;
 }
+textarea {
+  width: 100%; padding: 12px; margin: 8px 0; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--page); color: var(--text); font: inherit;
+}
+.text { white-space: pre-wrap; }
 ul { list-style: none; margin: 0; padding: 0; }
 li {
   display: flex; gap: 12px; align-items: center; padding: 10px 0;
@@ -85,6 +90,10 @@ progress { width: 100%; height: 12px; accent-color: var(--main); }
     <p id="empty">Files that the other person chooses will appear here.</p>
     <ul id="files"></ul>
   </section>
+  <section id="texts" hidden>
+    <h2>Texts for you</h2>
+    <ul id="textList"></ul>
+  </section>
   <section id="drop">
     <h2>Send files</h2>
     <div id="choose">
@@ -103,6 +112,12 @@ progress { width: 100%; height: 12px; accent-color: var(--main); }
       <p>Keep this page open until it finishes.</p>
       <button id="cancel" class="quiet">Cancel</button>
     </div>
+  </section>
+  <section>
+    <h2><label for="text">Send a text or link</label></h2>
+    <textarea id="text" rows="3"></textarea>
+    <div class="actions"><button id="sendText">Send text</button></div>
+    <p id="textStatus" role="status"></p>
   </section>
 </main>
 
@@ -137,7 +152,12 @@ function formatSize(bytes) {
 }
 
 function formatTime(seconds) {
-  if (seconds < 60) return 'less than a minute left';
+  // In steps of five seconds until the end, so that the number does not jump
+  // around with small changes in speed.
+  seconds = Math.max(1, Math.round(seconds));
+  if (seconds > 10) seconds = Math.ceil(seconds / 5) * 5;
+  if (seconds === 1) return 'about 1 second left';
+  if (seconds < 60) return `about ${seconds} seconds left`;
   const minutes = Math.round(seconds / 60);
   return minutes < 60 ? `about ${minutes} min left`
     : `about ${Math.floor(minutes / 60)} h ${minutes % 60} min left`;
@@ -289,16 +309,17 @@ $('codeForm').addEventListener('submit', (event) => {
 let shown = '';
 
 async function refresh() {
-  const { name, files, isDownloading } = await call('GET', 'files');
+  const { name, files, texts, isDownloading } = await call('GET', 'files');
   downloading = isDownloading;
   keepAwake();
   $('connect').hidden = true;
   $('main').hidden = false;
   $('title').textContent = 'Connected to ' + name;
   say('');
-  const key = JSON.stringify(files);
+  const key = JSON.stringify([files, texts]);
   if (key === shown) return;
   shown = key;
+  showTexts(texts);
   $('empty').hidden = files.length > 0;
   $('files').replaceChildren(...files.map((file) => {
     const item = document.createElement('li');
@@ -317,6 +338,45 @@ async function refresh() {
     return item;
   }));
 }
+
+function showTexts(texts) {
+  $('texts').hidden = !texts.length;
+  $('textList').replaceChildren(...texts.map((text) => {
+    const item = document.createElement('li');
+    const content = document.createElement('div');
+    content.className = 'text';
+    content.textContent = text;
+    const copy = document.createElement('button');
+    copy.textContent = 'Copy';
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(text);
+        copy.textContent = 'Copied';
+      } catch {
+        // The browser refused, so select it for copying by hand.
+        getSelection().selectAllChildren(content);
+      }
+    };
+    item.append(content, copy);
+    return item;
+  }));
+}
+
+$('sendText').onclick = async () => {
+  const text = $('text').value;
+  if (!text.trim()) return;
+  $('sendText').disabled = true;
+  try {
+    await call('POST', 'text', { text });
+    $('text').value = '';
+    $('textStatus').textContent = 'Sent.';
+  } catch (error) {
+    $('textStatus').textContent = new Blob([text]).size > 200000
+      ? 'This text is too long. Please send it as a file.'
+      : explain[error.message] || explain.incompatible;
+  }
+  $('sendText').disabled = false;
+};
 
 async function keepRefreshing() {
   for (;;) {

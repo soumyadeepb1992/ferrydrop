@@ -40,6 +40,7 @@ class BrowserShare {
     required Directory destination,
     required Future<bool> Function(IncomingOffer offer) onOffer,
     required void Function(IncomingTransfer transfer) onTransfer,
+    required this.onText,
     required this.onChange,
     Future<int?> Function()? freeSpace,
     this.inviteLifetime = const Duration(minutes: 10),
@@ -54,6 +55,9 @@ class BrowserShare {
 
   final String deviceName;
 
+  /// Called when the browser sends a text or link.
+  final void Function(String senderName, String text) onText;
+
   /// Called when [invite], [browserName] or [sentBytes] may have changed. This
   /// can be thousands of times a second.
   final void Function() onChange;
@@ -67,6 +71,7 @@ class BrowserShare {
   final TransferInbox _inbox;
   final _files = <String, SendableFile>{};
   final _sentBytes = <String, int>{};
+  final _texts = <String, String>{};
 
   late HttpServer _server;
   late List<InternetAddress> _addresses;
@@ -90,6 +95,9 @@ class BrowserShare {
 
   /// The files that the browser can download, by ID.
   Map<String, SendableFile> get files => Map.unmodifiable(_files);
+
+  /// The texts that the browser shows, by ID.
+  Map<String, String> get texts => Map.unmodifiable(_texts);
 
   /// How far the browser has got with downloading a file.
   int sentBytes(String fileId) => _sentBytes[fileId] ?? 0;
@@ -174,6 +182,16 @@ class BrowserShare {
     onChange();
   }
 
+  void addText(String text) {
+    _texts[toHex(newSecret())] = text;
+    onChange();
+  }
+
+  void removeText(String id) {
+    _texts.remove(id);
+    onChange();
+  }
+
   void removeFile(String id) {
     _files.remove(id);
     _sentBytes.remove(id);
@@ -210,6 +228,9 @@ class BrowserShare {
       case ['api', 'files', final id] when request.method == 'GET':
         await _sendFile(request, id);
         return null;
+      case ['api', 'text'] when request.method == 'POST':
+        onText(_browserName!, await readText(liveBody(request)));
+        return (HttpStatus.ok, const <String, Object?>{});
       case ['api', 'transfers', final id, ...final rest]:
         return (
           HttpStatus.ok,
@@ -293,6 +314,7 @@ class BrowserShare {
     'name': deviceName,
     // The page keeps its device awake while this is true.
     'isDownloading': _downloads > 0,
+    'texts': [..._texts.values],
     'files': [
       for (final MapEntry(key: id, value: file) in _files.entries)
         {'id': id, 'name': file.path, 'size': file.size},

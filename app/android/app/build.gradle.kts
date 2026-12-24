@@ -29,10 +29,25 @@ android {
         versionName = flutter.versionName
     }
 
+    // GitHub provides the permanent key. Android installs an update over the
+    // app only if both are signed with the same one.
+    val keystore = System.getenv("FERRYDROP_KEYSTORE")
+    if (keystore != null) {
+        signingConfigs.create("permanent") {
+            storeFile = file(keystore)
+            storePassword = System.getenv("FERRYDROP_KEYSTORE_PASSWORD")
+            keyAlias = "ferrydrop"
+            keyPassword = storePassword
+        }
+    }
+
     buildTypes {
         release {
-            // Test builds only. Milestone 8 adds a private release key.
-            signingConfig = signingConfigs.getByName("debug")
+            // Without the key, such as in a copy of the repository, the build
+            // still works but cannot update the official app.
+            signingConfig = signingConfigs.getByName(
+                if (keystore != null) "permanent" else "debug",
+            )
         }
     }
 }

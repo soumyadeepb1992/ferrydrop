@@ -1,9 +1,15 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:ferrydrop/src/app.dart';
+import 'package:ferrydrop/src/nearby/app_receiver.dart';
+import 'package:ferrydrop/src/nearby/discovery.dart';
 import 'package:ferrydrop/src/platform/device_platform.dart';
+import 'package:ferrydrop/src/platform/secret_store.dart';
 import 'package:ferrydrop/src/settings/theme_mode_provider.dart';
 import 'package:ferrydrop/src/sharing/browser_session.dart';
+import 'package:ferrydrop/src/transfers/transfers.dart';
 import 'package:ferrydrop_engine/ferrydrop_engine.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +18,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const phone = Size(360, 740);
 const laptop = Size(1280, 800);
+
+/// Creating keys needs another thread, which widget tests cannot wait for.
+final _testIdentity = DeviceIdentity.generate();
+
+InMemorySecretStore testSecrets() => InMemorySecretStore()
+  ..values['identity'] = jsonEncode({
+    'certificate': _testIdentity.certificatePem,
+    'privateKey': _testIdentity.privateKeyPem,
+  });
 
 class FakePlatform extends DevicePlatform {
   FakePlatform([this.folder]);
@@ -42,6 +57,59 @@ class FakePlatform extends DevicePlatform {
       inGallery.addAll(files.map((file) => file.uri.pathSegments.last));
 }
 
+/// Devices in the same test find each other here.
+class FakeDiscovery implements Discovery {
+  FakeDiscovery([Iterable<NearbyDevice> devices = const []]) {
+    for (final device in devices) {
+      _devices[device.id] = device;
+    }
+  }
+
+  final _devices = <String, NearbyDevice>{};
+  final _changes = StreamController<void>.broadcast();
+
+  List<NearbyDevice> get announced => _devices.values.toList();
+
+  @override
+  Stream<List<NearbyDevice>> find() async* {
+    yield announced;
+    yield* _changes.stream.map((_) => announced);
+  }
+
+  @override
+  Future<Future<void> Function()> announce(NearbyDevice device) async {
+    _devices[device.id] = device;
+    _changes.add(null);
+    return () async {
+      if (_devices[device.id] == device) _devices.remove(device.id);
+      _changes.add(null);
+    };
+  }
+}
+
+class FakeReceiver extends AppReceiverNotifier {
+  FakeReceiver(this.initial);
+
+  final ReceiverStatus initial;
+
+  @override
+  ReceiverStatus build() => initial;
+
+  @override
+  Future<void> setVisible(bool isVisible) async => state = isVisible
+      ? const ReceiverOn(addresses: ['192.168.1.20'], port: 47653)
+      : const ReceiverOff();
+}
+
+class FakeTransfers extends TransfersNotifier {
+  FakeTransfers(this.initial);
+
+  final List<Transfer> initial;
+
+  @override
+  List<Transfer> build() => initial;
+}
+
 /// Shows a fixed session, and records what the screens ask for.
 class FakeSession extends BrowserSessionNotifier {
   FakeSession(this.initial);
@@ -62,12 +130,6 @@ class FakeSession extends BrowserSessionNotifier {
 
   @override
   Future<void> stop() async => calls.add('stop');
-
-  @override
-  void answerOffer({required bool accept}) {
-    calls.add('answerOffer $accept');
-    show(const SessionOn(fingerprint: 'ab'));
-  }
 }
 
 Future<void> pumpApp(
@@ -75,6 +137,12 @@ Future<void> pumpApp(
   Size size = phone,
   BrowserSession session = const SessionOff(),
   FakeSession? notifier,
+  List<Transfer> transfers = const [],
+  List<NearbyDevice> devices = const [],
+  ReceiverStatus receiver = const ReceiverOn(
+    addresses: ['192.168.1.20'],
+    port: 47653,
+  ),
 }) async {
   tester.view
     ..physicalSize = size
@@ -89,6 +157,10 @@ Future<void> pumpApp(
       overrides: [
         preferencesProvider.overrideWithValue(preferences),
         devicePlatformProvider.overrideWithValue(FakePlatform()),
+        secretStoreProvider.overrideWithValue(testSecrets()),
+        discoveryProvider.overrideWithValue(FakeDiscovery(devices)),
+        appReceiverProvider.overrideWith(() => FakeReceiver(receiver)),
+        transfersProvider.overrideWith(() => FakeTransfers(transfers)),
         browserSessionProvider.overrideWith(
           () => notifier ?? FakeSession(session),
         ),
@@ -96,6 +168,7 @@ Future<void> pumpApp(
       child: const FerryDropApp(),
     ),
   );
+  await tester.pump();
   await tester.pump();
 }
 
@@ -124,20 +197,43 @@ final connectedSession = SessionOn(
       sentBytes: 1200000000,
     ),
   ],
-  incoming: const [
-    ReceivedTransfer(
-      id: 1,
-      title: '12 files',
-      totalBytes: 90000000,
-      receivedBytes: 30000000,
-      elapsed: Duration(seconds: 3),
-    ),
-    ReceivedTransfer(
-      id: 0,
-      title: 'Notes.pdf',
-      totalBytes: 120000,
-      receivedBytes: 120000,
-      state: ReceivedState.saved,
-    ),
-  ],
+  texts: const {'c': 'https://example.com'},
 );
+
+const exampleTransfers = [
+  Transfer(
+    id: 2,
+    isIncoming: false,
+    deviceName: 'Priya',
+    title: 'Song.mp3',
+    totalBytes: 5000000,
+    state: TransferState.waiting,
+  ),
+  Transfer(
+    id: 1,
+    isIncoming: true,
+    deviceName: 'Safari on iPhone',
+    title: '12 files',
+    totalBytes: 90000000,
+    movedBytes: 30000000,
+    elapsed: Duration(seconds: 3),
+  ),
+  Transfer(
+    id: 0,
+    isIncoming: true,
+    deviceName: 'Safari on iPhone',
+    title: 'Notes.pdf',
+    totalBytes: 120000,
+    movedBytes: 120000,
+    state: TransferState.done,
+  ),
+];
+
+const exampleDevices = [
+  NearbyDevice(
+    id: '00112233445566ff',
+    name: "Priya's laptop",
+    addresses: ['192.168.1.21'],
+    port: 47653,
+  ),
+];

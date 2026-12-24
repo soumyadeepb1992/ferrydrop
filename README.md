@@ -5,8 +5,9 @@
 Send files directly between nearby phones and laptops over the same Wi-Fi or
 hotspot. No cloud server, account, ads or tracking.
 
-**Status: early development.** The Android app can exchange files with any phone
-or laptop through its browser. Sending from app to app comes next. The [plan](docs/PLAN.md) lists what comes later, and the
+**Status: early development.** The Android, Windows, Mac and Linux apps can send
+files, texts and links to each other. They can also exchange them with any phone
+or laptop through its browser. The iPhone app comes next. The [plan](docs/PLAN.md) lists what comes later, and the
 [architecture](docs/ARCHITECTURE.md) explains how it works.
 
 ## Which devices it will connect
@@ -32,19 +33,37 @@ Nothing needs installing on your computer. GitHub builds the app.
    green tick.
 3. Under **Artifacts**, download **FerryDrop-test.apk** and open it.
 4. If Android asks, allow your browser to install apps.
-
-5. In FerryDrop, choose files or start receiving, and follow the steps on the
-   screen. Both devices must use the same Wi-Fi or hotspot.
+5. Open FerryDrop on both devices, on the same Wi-Fi or hotspot. On one, open
+   **Send** and tap the other. The first time, check that both show the same six
+   digits.
+6. If the other device does not have FerryDrop, use its browser instead, and
+   follow the steps on the screen.
 
 Received files are in Downloads, in the FerryDrop folder.
 
-Uninstall the previous test version first. Each test build is signed with a
-temporary key, so Android will not install one over another. Milestone 8 adds a
-permanent key.
+New versions install over the old one and keep your settings and paired devices.
+Only versions made before the permanent signing key, in December 2026, must be
+uninstalled first.
 
 Google is introducing checks on apps from unregistered developers, so some
 phones may show
 [extra steps](https://developer.android.com/developer-verification/guides).
+
+## Try the Windows, Mac or Linux app
+
+Download it from the same place as the Android app. These test versions are not
+signed, so Windows and macOS warn about them. A work laptop may refuse to open
+them, and its browser is then the better choice.
+
+- **Windows:** unzip **FerryDrop-test-Windows** and open `ferrydrop.exe`. If
+  Windows warns, choose **More info**, then **Run anyway**. If the firewall asks,
+  allow private networks.
+- **Mac:** unzip **FerryDrop-test-Mac.zip** and open the app. macOS refuses the
+  first time. Then choose **Open Anyway** in **System Settings > Privacy &
+  Security**. If it asks about the local network, allow it.
+- **Linux:** unpack **FerryDrop-test-Linux.tar.gz** and run `ferrydrop`. It needs
+  Avahi, a keyring such as GNOME Keyring, and `xdg-user-dirs`, which most desktop
+  systems include.
 
 ## For developers
 

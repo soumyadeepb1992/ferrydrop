@@ -66,5 +66,11 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_ferrydrop._tcp</string>
+	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>FerryDrop uses your local network to find nearby devices and send files straight to them.</string>
 </dict>
 </plist>

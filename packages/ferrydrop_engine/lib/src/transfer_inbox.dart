@@ -30,6 +30,10 @@ class TransferInbox {
   final Duration answerTimeout;
   final Duration idleTimeout;
 
+  /// How many inboxes are using each folder. An app can receive from another app
+  /// and from a browser at the same time.
+  static final _users = <String, int>{};
+
   Timer? _sweeper;
   final _offers = <String, _PendingOffer>{};
   final _transfers = <String, IncomingTransferWriter>{};
@@ -39,13 +43,26 @@ class TransferInbox {
 
   /// Clears anything left by a crash, and starts watching for lost senders.
   Future<void> open() async {
-    if (await _partials.exists()) await _partials.delete(recursive: true);
+    final folder = _partials;
+    final users = _users[folder.path] = (_users[folder.path] ?? 0) + 1;
+    try {
+      if (users == 1 && await folder.exists()) {
+        await folder.delete(recursive: true);
+      }
+    } on FileSystemException {
+      _release();
+      rethrow;
+    }
     _sweeper = Timer.periodic(idleTimeout ~/ 4, (_) => _endIdleTransfers());
   }
 
+  void _release() => _users.update(_partials.path, (users) => users - 1);
+
   /// Withdraws every question and cancels unfinished transfers.
   Future<void> close() async {
+    if (_sweeper == null) return;
     _sweeper?.cancel();
+    _sweeper = null;
     for (final offer in _offers.values.toList()) {
       withdraw(offer.withdrawn);
     }
@@ -53,6 +70,7 @@ class TransferInbox {
       await transfer.cancel();
     }
     _transfers.clear();
+    _release();
     try {
       await _partials.delete();
     } on FileSystemException {

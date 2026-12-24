@@ -67,6 +67,10 @@ class TransferException implements Exception {
 /// Largest request without a file, except for an offer.
 const maxSmallMessage = 16 * 1024;
 
+/// Largest text or link that can be sent on its own, in bytes. Longer ones are
+/// better sent as a file.
+const maxTextMessage = 256 * 1024;
+
 /// Largest offer. Enough for [maxFiles] files with long names.
 const maxOfferMessage = 8 * 1024 * 1024;
 
@@ -95,6 +99,16 @@ extension JsonFields on Json {
     final T value => value,
     _ => throw FormatException('Missing or invalid "$name"'),
   };
+}
+
+/// Reads a text that was sent on its own.
+///
+/// Throws a [FormatException] if there is none or it is too long.
+Future<String> readText(Stream<List<int>> body) async {
+  final message = await readJson(body, limit: maxTextMessage);
+  final text = message.field<String>('text');
+  if (text.trim().isEmpty) throw const FormatException('Empty text');
+  return text;
 }
 
 extension JsonResponse on HttpResponse {

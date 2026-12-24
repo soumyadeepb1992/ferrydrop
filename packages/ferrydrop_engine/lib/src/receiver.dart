@@ -23,13 +23,16 @@ class Receiver {
     required this.onPairing,
     required this.onOffer,
     required this.onTransfer,
+    required this.onText,
     this.freeSpace,
     this.answerTimeout = const Duration(minutes: 2),
     this.idleTimeout = const Duration(minutes: 10),
   });
 
   final DeviceIdentity identity;
-  final String deviceName;
+
+  /// The name that other devices see. It can change at any time.
+  String deviceName;
   final PairedDevices pairedDevices;
 
   /// The folder for received files.
@@ -43,6 +46,9 @@ class Receiver {
 
   /// Called when an accepted transfer begins.
   final void Function(IncomingTransfer transfer) onTransfer;
+
+  /// Called when a paired device sends a text or link.
+  final void Function(String senderName, String text) onText;
 
   /// Returns the free bytes at [destination], or null if unknown.
   final Future<int?> Function()? freeSpace;
@@ -73,14 +79,21 @@ class Receiver {
   /// The port that senders connect to. Only valid after [start].
   int get port => _server!.port;
 
-  /// Starts listening. Port 0 picks any free port.
+  /// Starts listening. Port 0 picks any free port. Throws a [SocketException] if
+  /// another program uses [port], and can then be called again.
   Future<void> start({int port = 0}) async {
     await _inbox.open();
-    final server = _server = await HttpServer.bindSecure(
-      InternetAddress.anyIPv4,
-      port,
-      identity.securityContext,
-    );
+    final HttpServer server;
+    try {
+      server = _server = await HttpServer.bindSecure(
+        InternetAddress.anyIPv4,
+        port,
+        identity.securityContext,
+      );
+    } on SocketException {
+      await _inbox.close();
+      rethrow;
+    }
     // Failed handshakes arrive as errors, and any device can cause one.
     server.listen(_handle, onError: (_) {});
   }
@@ -126,6 +139,8 @@ class Receiver {
     final path = request.uri.pathSegments;
     final post = request.method == 'POST';
     switch (path) {
+      case ['v1', 'device'] when request.method == 'GET':
+        return (HttpStatus.ok, {'name': deviceName});
       case ['v1', 'pair', 'start'] when post:
         return (HttpStatus.ok, _startPairing(await readSmallJson(request)));
       case ['v1', 'pair', 'reveal'] when post:
@@ -145,6 +160,10 @@ class Receiver {
           HttpStatus.ok,
           await _createSession(await readSmallJson(request)),
         );
+      case ['v1', 'text'] when post:
+        final sender = await _authenticate(request);
+        onText(sender.name, await readText(liveBody(request)));
+        return (HttpStatus.ok, const <String, Object?>{});
       case ['v1', 'transfers', final id, ...final rest]:
         final sender = await _authenticate(request);
         return (

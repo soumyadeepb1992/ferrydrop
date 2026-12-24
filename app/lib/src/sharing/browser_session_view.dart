@@ -1,49 +1,33 @@
-import 'package:ferrydrop_engine/ferrydrop_engine.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../common/empty_state.dart';
 import '../common/format.dart';
+import '../common/section_card.dart';
+import '../texts/received_texts.dart';
+import '../texts/text_dialog.dart';
+import '../transfers/transfer_cards.dart';
 import 'browser_session.dart';
 import 'qr_code.dart';
 
-/// Shows a running session, or an invitation to start one.
+/// Shows a running session, or something else when there is none.
 class BrowserSessionView extends ConsumerWidget {
-  const BrowserSessionView({
-    required this.icon,
-    required this.title,
-    required this.message,
-    required this.actionLabel,
-    required this.onStart,
-    super.key,
-  });
+  const BrowserSessionView({required this.whenOff, super.key});
 
-  final IconData icon;
-  final String title;
-  final String message;
-  final String actionLabel;
-  final void Function(BrowserSessionNotifier session) onStart;
+  /// Gets the reason if a session could not start.
+  final Widget Function(String? problem) whenOff;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final notifier = ref.read(browserSessionProvider.notifier);
-    return switch (ref.watch(browserSessionProvider)) {
-      SessionOff(:final problem) => EmptyState(
-        icon: icon,
-        title: title,
-        message: message,
-        problem: problem,
-        action: FilledButton(
-          onPressed: () => onStart(notifier),
-          child: Text(actionLabel),
+  Widget build(BuildContext context, WidgetRef ref) =>
+      switch (ref.watch(browserSessionProvider)) {
+        SessionOff(:final problem) => whenOff(problem),
+        SessionStarting() => const Center(
+          child: CircularProgressIndicator(semanticsLabel: 'Starting'),
         ),
-      ),
-      SessionStarting() => const Center(
-        child: CircularProgressIndicator(semanticsLabel: 'Starting'),
-      ),
-      final SessionOn session => _RunningSession(session, notifier),
-    };
-  }
+        final SessionOn session => _RunningSession(
+          session,
+          ref.read(browserSessionProvider.notifier),
+        ),
+      };
 }
 
 class _RunningSession extends StatelessWidget {
@@ -53,32 +37,27 @@ class _RunningSession extends StatelessWidget {
   final BrowserSessionNotifier notifier;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 560),
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (session.invite case final invite?)
-            _InviteCard(invite)
-          else
-            _ConnectionCard(session.browserName, notifier),
-          for (final transfer in session.incoming)
-            _IncomingCard(transfer, notifier),
-          _FilesCard(session.files, notifier),
-          if (session.invite != null) ...[
-            const _ConnectionHelp(),
-            _SecurityDetails(session.fingerprint),
-          ],
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: notifier.stop,
-            icon: const Icon(Icons.stop_circle_outlined),
-            label: const Text('Stop sharing'),
-          ),
-        ],
+  Widget build(BuildContext context) => CardList(
+    children: [
+      if (session.invite case final invite?)
+        _InviteCard(invite)
+      else
+        _ConnectionCard(session.browserName, notifier),
+      const TransferCards(isIncoming: true),
+      const TransferCards(isIncoming: false),
+      const ReceivedTextCards(),
+      _OutgoingCard(session, notifier),
+      if (session.invite != null) ...[
+        const _ConnectionHelp(),
+        _SecurityDetails(session.fingerprint),
+      ],
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        onPressed: notifier.stop,
+        icon: const Icon(Icons.stop_circle_outlined),
+        label: const Text('Stop sharing'),
       ),
-    ),
+    ],
   );
 }
 
@@ -179,10 +158,11 @@ class _ConnectionCard extends StatelessWidget {
   }
 }
 
-class _FilesCard extends StatelessWidget {
-  const _FilesCard(this.files, this.notifier);
+/// The files and texts that the browser can get.
+class _OutgoingCard extends StatelessWidget {
+  const _OutgoingCard(this.session, this.notifier);
 
-  final List<SharedFile> files;
+  final SessionOn session;
   final BrowserSessionNotifier notifier;
 
   static String _status(SharedFile file) {
@@ -193,119 +173,48 @@ class _FilesCard extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => Card(
-    clipBehavior: Clip.antiAlias,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-          child: Text(
-            files.isEmpty
-                ? 'You are not sending any files yet'
-                : 'The browser can download',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-        ),
-        for (final file in files)
-          ListTile(
-            title: Text(file.name),
-            subtitle: Text(_status(file)),
-            trailing: IconButton(
-              onPressed: () => notifier.removeFile(file.id),
-              tooltip: 'Stop sharing ${file.name}',
-              icon: const Icon(Icons.close),
-            ),
-          ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-          child: Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              onPressed: notifier.shareFiles,
-              icon: const Icon(Icons.add),
-              label: const Text('Add files'),
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
-class _IncomingCard extends StatelessWidget {
-  const _IncomingCard(this.transfer, this.notifier);
-
-  final ReceivedTransfer transfer;
-  final BrowserSessionNotifier notifier;
-
-  static String _explain(TransferFailure? failure) => switch (failure) {
-    TransferFailure.cancelled => 'Cancelled',
-    TransferFailure.storageFull => 'Stopped: not enough free space',
-    TransferFailure.storageFailed => 'Stopped: the file could not be saved',
-    TransferFailure.connectionLost => 'Stopped: the connection was lost',
-    _ => 'Stopped',
-  };
-
-  String _progress() {
-    final received = transfer.receivedBytes;
-    final total = transfer.totalBytes;
-    final parts = ['${formatSize(received)} of ${formatSize(total)}'];
-    final milliseconds = transfer.elapsed.inMilliseconds;
-    // Early estimates jump around too much to be useful.
-    if (received > 0 && milliseconds > 1000) {
-      final speed = received * 1000 / milliseconds;
-      parts
-        ..add('${formatSize(speed.round())} per second')
-        ..add(
-          formatTimeLeft(
-            Duration(seconds: ((total - received) / speed).round()),
-          ),
-        );
-    }
-    return parts.join(', ');
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isReceiving = transfer.state == ReceivedState.receiving;
-    return Card(
-      child: ListTile(
-        leading: Icon(switch (transfer.state) {
-          ReceivedState.receiving => Icons.download,
-          ReceivedState.saved => Icons.check_circle_outline,
-          ReceivedState.stopped => Icons.error_outline,
-        }),
-        title: Text(transfer.title),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(switch (transfer.state) {
-              ReceivedState.receiving => _progress(),
-              ReceivedState.saved => 'Saved in Downloads, under FerryDrop',
-              ReceivedState.stopped => _explain(transfer.failure),
-            }),
-            if (isReceiving) ...[
-              const SizedBox(height: 8),
-              LinearProgressIndicator(
-                value: transfer.totalBytes == 0
-                    ? null
-                    : transfer.receivedBytes / transfer.totalBytes,
-                semanticsLabel: 'Receiving ${transfer.title}',
-              ),
-            ],
-          ],
-        ),
-        trailing: isReceiving
-            ? IconButton(
-                onPressed: () => notifier.cancelIncoming(transfer.id),
-                tooltip: 'Cancel ${transfer.title}',
-                icon: const Icon(Icons.close),
-              )
-            : null,
+  Widget build(BuildContext context) => SectionCard(
+    title: session.files.isEmpty && session.texts.isEmpty
+        ? 'You are not sending anything yet'
+        : 'The browser can see',
+    actions: [
+      TextButton.icon(
+        onPressed: notifier.shareFiles,
+        icon: const Icon(Icons.add),
+        label: const Text('Add files'),
       ),
-    );
-  }
+      TextButton.icon(
+        onPressed: () async {
+          final text = await askForText(context, recipient: 'the browser');
+          if (text != null) notifier.addText(text);
+        },
+        icon: const Icon(Icons.notes),
+        label: const Text('Add text'),
+      ),
+    ],
+    children: [
+      for (final file in session.files)
+        ListTile(
+          title: Text(file.name),
+          subtitle: Text(_status(file)),
+          trailing: IconButton(
+            onPressed: () => notifier.removeFile(file.id),
+            tooltip: 'Stop sharing ${file.name}',
+            icon: const Icon(Icons.close),
+          ),
+        ),
+      for (final MapEntry(key: id, value: text) in session.texts.entries)
+        ListTile(
+          title: Text(text, maxLines: 2, overflow: TextOverflow.ellipsis),
+          subtitle: const Text('Text'),
+          trailing: IconButton(
+            onPressed: () => notifier.removeText(id),
+            tooltip: 'Stop sharing this text',
+            icon: const Icon(Icons.close),
+          ),
+        ),
+    ],
+  );
 }
 
 class _ConnectionHelp extends StatelessWidget {

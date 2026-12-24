@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../nearby/identity.dart';
 import 'device_name_provider.dart';
 import 'theme_mode_provider.dart';
 
@@ -30,6 +31,7 @@ class SettingsScreen extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 24),
+        const _PairedDevices(),
         ListTile(
           contentPadding: EdgeInsets.zero,
           leading: Image.asset(
@@ -41,6 +43,40 @@ class SettingsScreen extends ConsumerWidget {
           title: const Text('FerryDrop'),
           subtitle: const Text('No account, ads, tracking or cloud server.'),
         ),
+      ],
+    );
+  }
+}
+
+class _PairedDevices extends ConsumerWidget {
+  const _PairedDevices();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final devices = ref.watch(pairedDevicesProvider).value ?? const [];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Paired devices', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 4),
+        Text(
+          devices.isEmpty
+              ? 'None yet. You pair the first time you send to a device.'
+              : 'These can offer you files and send you texts.',
+        ),
+        for (final device in devices)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.devices),
+            title: Text(device.name),
+            trailing: TextButton(
+              onPressed: () => ref
+                  .read(pairedDevicesProvider.notifier)
+                  .remove(device.fingerprint),
+              child: Text('Forget', semanticsLabel: 'Forget ${device.name}'),
+            ),
+          ),
+        const SizedBox(height: 24),
       ],
     );
   }
