@@ -1,0 +1,62 @@
+name: Install check (temporary)
+on:
+  push:
+    branches: [claude/android-install-check]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        api: ['30', '36']
+    name: Install on Android API ${{ matrix.api }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Compare and install
+        env:
+          GH_TOKEN: ${{ github.token }}
+          API: ${{ matrix.api }}
+        run: |
+          set -x
+          R=repos/$GITHUB_REPOSITORY/actions/artifacts
+          gh api $R/17774332800/zip > old.apk
+          gh api $R/17780045071/zip > new.apk
+          sha256sum *.apk; ls -l *.apk; file *.apk
+          t=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          for a in old new; do
+            "$t/apksigner" verify -v --print-certs $a.apk 2>/dev/null | grep -E 'Verifi|scheme|digest|key|DN' > $a.sig
+            "$t/aapt2" dump badging $a.apk > $a.badge
+            "$t/aapt2" dump xmltree --file AndroidManifest.xml $a.apk > $a.manifest
+            unzip -v $a.apk | awk '{print $1,$2,$3,$4,$7,$8}' | sort -k6 > $a.zip
+            "$t/zipalign" -c -P 16 4 $a.apk; echo "$a zipalign 16k: $?"
+          done
+          for k in sig badge manifest zip; do echo "=== diff $k"; diff old.$k new.$k; done
+          export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p "$ANDROID_AVD_HOME"
+          adb=$ANDROID_HOME/platform-tools/adb
+          m=$ANDROID_HOME/cmdline-tools/latest/bin
+          image="system-images;android-$API;google_apis_playstore;x86_64"
+          sudo chmod a+rw /dev/kvm
+          (yes || true) | $m/sdkmanager --install emulator "$image" >/dev/null
+          echo no | $m/avdmanager create avd --force --name phone --package "$image" --device pixel
+          c=$ANDROID_AVD_HOME/phone.avd/config.ini
+          sed -i '/^disk.dataPartition.size/d' $c; echo 'disk.dataPartition.size=4G' >> $c
+          $ANDROID_HOME/emulator/emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          set +x
+          for _ in $(seq 200); do [ "$($adb shell getprop sys.boot_completed 2>/dev/null)" = 1 ] && break; sleep 2; done
+          sleep 45
+          $adb shell getprop ro.build.fingerprint; $adb shell getprop ro.product.cpu.abilist
+          $adb shell settings put global verifier_verify_adb_installs 1
+          $adb shell settings put global package_verifier_enable 1
+          $adb shell settings put global package_verifier_user_consent 1
+          $adb shell dumpsys package | grep -i -A3 'verifier' | head -30
+          for a in old new; do
+            echo "=== $a"; $adb logcat -c
+            $adb push $a.apk /data/local/tmp/$a.apk >/dev/null
+            timeout 150 $adb shell pm install -i com.android.chrome --abi arm64-v8a /data/local/tmp/$a.apk
+            echo "exit $?"
+            $adb logcat -d | grep -iE 'verif|PackageInstaller|PackageManager|Finsky' | grep -i 'verif\|ferry\|fail\|reject' | tail -40
+            $adb uninstall io.github.soumyadeepb1992.ferrydrop
+          done
