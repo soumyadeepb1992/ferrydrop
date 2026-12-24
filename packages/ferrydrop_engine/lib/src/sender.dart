@@ -1,9 +1,6 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
-
-import 'package:path/path.dart' as p;
 
 import 'device_identity.dart';
 import 'hex.dart';
@@ -12,6 +9,7 @@ import 'pairing.dart';
 import 'peer_connection.dart';
 import 'protocol.dart';
 import 'random_bytes.dart';
+import 'sendable_file.dart';
 import 'sha256_builder.dart';
 
 /// Pairs with other devices and sends them files.
@@ -197,55 +195,6 @@ class PairingAttempt {
 
   /// Call when the user says that the codes differ, or gives up.
   void cancel() => _connection.close();
-}
-
-/// A file that can be sent.
-class SendableFile {
-  /// For content that is not an ordinary file, such as an Android document.
-  /// The sender may call [open] more than once.
-  SendableFile({required this.path, required this.size, required this.open});
-
-  /// Sends [file] under [path], or under its own name.
-  static Future<SendableFile> fromFile(File file, {String? path}) async {
-    final original = await file.stat();
-    if (original.type != FileSystemEntityType.file) {
-      throw FileSystemException('Not a file', file.path);
-    }
-    return SendableFile(
-      path: path ?? p.basename(file.path),
-      size: original.size,
-      open: () async* {
-        final current = await file.stat();
-        if (current.size != original.size ||
-            current.modified != original.modified) {
-          throw FileSystemException('The file changed', file.path);
-        }
-        yield* file.openRead();
-      },
-    );
-  }
-
-  /// Every file in [folder] and its subfolders. Links are skipped, because they
-  /// can lead outside the folder that the user chose.
-  static Future<List<SendableFile>> fromFolder(Directory folder) async {
-    final parent = folder.absolute.parent.path;
-    return [
-      await for (final entry in folder.absolute.list(
-        recursive: true,
-        followLinks: false,
-      ))
-        if (entry is File)
-          await fromFile(
-            entry,
-            path: p.split(p.relative(entry.path, from: parent)).join('/'),
-          ),
-    ];
-  }
-
-  /// The name, after any folder names, separated by "/".
-  final String path;
-  final int size;
-  final Stream<List<int>> Function() open;
 }
 
 /// A transfer to another device.
@@ -470,7 +419,7 @@ class _FileReader {
 
   Stream<List<int>> read() async* {
     var position = 0;
-    final chunks = StreamIterator(_file.open());
+    final chunks = StreamIterator(_file.open(0));
     try {
       while (await _next(chunks)) {
         final chunk = chunks.current;

@@ -1,5 +1,166 @@
 package io.github.soumyadeepb1992.ferrydrop
 
+import android.Manifest
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.MediaScannerConnection
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.StandardMethodCodec
+import kotlin.concurrent.thread
 
-class MainActivity : FlutterActivity()
+class MainActivity : FlutterActivity() {
+    private var pickResult: MethodChannel.Result? = null
+    private var folderResult: MethodChannel.Result? = null
+    private lateinit var files: ContentFiles
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+        files = ContentFiles(contentResolver)
+        MethodChannel(messenger, "ferrydrop/platform").setMethodCallHandler(::onPlatformCall)
+        // Reading files must not block the screen.
+        MethodChannel(
+            messenger,
+            "ferrydrop/files",
+            StandardMethodCodec.INSTANCE,
+            messenger.makeBackgroundTaskQueue(),
+        ).setMethodCallHandler(files::onCall)
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        // The Dart code stops with the engine, so nothing is left to keep alive.
+        SharingService.stop(this)
+        files.closeAll()
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    private fun onPlatformCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "pickFiles" -> pickFiles(result)
+            "deviceName" -> result.success(
+                Settings.Global.getString(contentResolver, "device_name") ?: Build.MODEL,
+            )
+            "downloadsFolder" -> findDownloads(result)
+            "startKeepingAwake" -> {
+                askForNotifications()
+                SharingService.start(this)
+                result.success(null)
+            }
+            "stopKeepingAwake" -> {
+                SharingService.stop(this)
+                result.success(null)
+            }
+            "showInGallery" -> {
+                val paths = call.arguments<List<String>>().orEmpty().toTypedArray()
+                MediaScannerConnection.scanFile(applicationContext, paths, null, null)
+                result.success(null)
+            }
+            else -> result.notImplemented()
+        }
+    }
+
+    private fun pickFiles(result: MethodChannel.Result) {
+        if (pickResult != null) {
+            result.error("busy", "A file picker is already open", null)
+            return
+        }
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("*/*")
+            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        try {
+            pickResult = result
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, PICK_FILES)
+        } catch (error: ActivityNotFoundException) {
+            pickResult = null
+            result.error("unavailable", error.message, null)
+        }
+    }
+
+    @Deprecated("FlutterActivity does not support the newer activity result API")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != PICK_FILES) {
+            @Suppress("DEPRECATION")
+            super.onActivityResult(requestCode, resultCode, data)
+            return
+        }
+        val result = pickResult ?: return
+        pickResult = null
+        val clip = data?.clipData
+        val uris: List<Uri> = when {
+            resultCode != Activity.RESULT_OK -> emptyList()
+            clip != null -> (0 until clip.itemCount).map { clip.getItemAt(it).uri }
+            else -> listOfNotNull(data?.data)
+        }
+        // Looking up many files, or files in the cloud, can take a while.
+        thread {
+            val described = uris.mapNotNull(files::describe)
+            runOnUiThread { result.success(described) }
+        }
+    }
+
+    private fun findDownloads(result: MethodChannel.Result) {
+        val needsPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.R &&
+            checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+            PackageManager.PERMISSION_GRANTED
+        if (!needsPermission) {
+            result.success(downloadsPath())
+        } else if (folderResult != null) {
+            result.error("busy", "Already asking for permission", null)
+        } else {
+            folderResult = result
+            requestPermissions(
+                arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                SAVE_FILES,
+            )
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != SAVE_FILES) return
+        val result = folderResult ?: return
+        folderResult = null
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            result.success(downloadsPath())
+        } else {
+            result.error("denied", "Permission to save files was denied", null)
+        }
+    }
+
+    private fun downloadsPath(): String =
+        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).path
+
+    /** Sharing works without this. Only its notification would be hidden. */
+    private fun askForNotifications() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(
+                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                SHOW_NOTIFICATION,
+            )
+        }
+    }
+
+    private companion object {
+        const val PICK_FILES = 1
+        const val SAVE_FILES = 2
+        const val SHOW_NOTIFICATION = 3
+    }
+}

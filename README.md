@@ -5,9 +5,9 @@
 Send files directly between nearby phones and laptops over the same Wi-Fi or
 hotspot. No cloud server, account, ads or tracking.
 
-**Status: early development.** The app opens, but it cannot transfer files yet.
-The [plan](docs/PLAN.md) lists what comes next, and the
-[architecture](docs/ARCHITECTURE.md) explains how transfers will work.
+**Status: early development.** The Android app can exchange files with any phone
+or laptop through its browser. Sending from app to app comes next. The [plan](docs/PLAN.md) lists what comes later, and the
+[architecture](docs/ARCHITECTURE.md) explains how it works.
 
 ## Which devices it will connect
 
@@ -32,6 +32,11 @@ Nothing needs installing on your computer. GitHub builds the app.
    green tick.
 3. Under **Artifacts**, download **FerryDrop-test.apk** and open it.
 4. If Android asks, allow your browser to install apps.
+
+5. In FerryDrop, choose files or start receiving, and follow the steps on the
+   screen. Both devices must use the same Wi-Fi or hotspot.
+
+Received files are in Downloads, in the FerryDrop folder.
 
 Uninstall the previous test version first. Each test build is signed with a
 temporary key, so Android will not install one over another. Milestone 8 adds a

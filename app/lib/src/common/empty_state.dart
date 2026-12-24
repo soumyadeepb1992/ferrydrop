@@ -6,12 +6,18 @@ class EmptyState extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.message,
+    this.problem,
+    this.action,
     super.key,
   });
 
   final IconData icon;
   final String title;
   final String message;
+
+  /// What went wrong, if anything.
+  final String? problem;
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
@@ -38,6 +44,21 @@ class EmptyState extends StatelessWidget {
                 style: theme.textTheme.bodyLarge,
                 textAlign: TextAlign.center,
               ),
+              if (problem case final problem?) ...[
+                const SizedBox(height: 16),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    problem,
+                    style: TextStyle(color: theme.colorScheme.error),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ],
+              if (action case final action?) ...[
+                const SizedBox(height: 24),
+                action,
+              ],
             ],
           ),
         ),

@@ -102,8 +102,8 @@ Uint8List someBytes(int length, {int seed = 1}) {
 SendableFile memoryFile(String path, List<int> bytes) => SendableFile(
   path: path,
   size: bytes.length,
-  open: () async* {
-    for (var i = 0; i < bytes.length; i += 64 * 1024) {
+  open: (start) async* {
+    for (var i = start; i < bytes.length; i += 64 * 1024) {
       yield bytes.sublist(i, min(i + 64 * 1024, bytes.length));
     }
   },

@@ -38,7 +38,7 @@ void main() {
     ]);
     await transfer.done;
 
-    expect(offer.sender.name, 'Alice');
+    expect(offer.senderName, 'Alice');
     expect(offer.plan.files.map((f) => f.size), [300000, 0, 3]);
     expect(offer.plan.totalBytes, 300003);
     expect(transfer.sentBytes, transfer.totalBytes);
@@ -201,9 +201,9 @@ void main() {
         SendableFile(
           path: file.path,
           size: file.size,
-          open: () {
+          open: (start) {
             read++;
-            return file.open();
+            return file.open(start);
           },
         ),
       ]);
@@ -292,7 +292,7 @@ void main() {
         SendableFile(
           path: 'log.txt',
           size: 200000,
-          open: () => Stream.value(someBytes(100000)),
+          open: (_) => Stream.value(someBytes(100000)),
         ),
       ]);
       await expectLater(
@@ -332,7 +332,7 @@ void main() {
 SendableFile _endlessFile() => SendableFile(
   path: 'endless.bin',
   size: 100 << 30,
-  open: () async* {
+  open: (_) async* {
     final chunk = List.filled(64 * 1024, 0);
     while (true) {
       await Future<void>.delayed(const Duration(milliseconds: 1));
