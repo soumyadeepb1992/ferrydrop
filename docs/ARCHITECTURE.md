@@ -141,6 +141,9 @@ while the user is sharing, and still asks before accepting files.
 - **Connecting:** the QR code holds the address and a random secret, which works
   once and ends after ten minutes. A laptop that cannot scan uses the address and
   a six-digit code instead. Five wrong tries end the code.
+- **Mistyped addresses:** a browser that connects without encryption, because
+  "https://" was left out, is sent to the encrypted page. Nothing else is served
+  without encryption.
 - **Staying connected:** the browser then has a cookie that scripts cannot read
   and other websites cannot use. One browser is connected at a time.
 - **Sending to the app:** the page sends each file in 8 MB pieces with a SHA-256

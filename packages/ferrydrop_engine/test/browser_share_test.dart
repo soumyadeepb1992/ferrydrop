@@ -170,6 +170,45 @@ void main() {
     expect(page, isNot(contains('http')));
   });
 
+  group('when the address is mistyped', () {
+    Future<HttpClientResponse> openPlain(String path) async {
+      final client = HttpClient();
+      addTearDown(() => client.close(force: true));
+      final uri = Uri.parse(browser.origin).replace(scheme: 'http', path: path);
+      final request = await client.getUrl(uri);
+      request.followRedirects = false;
+      return request.close().timeout(const Duration(seconds: 5));
+    }
+
+    test('without https, the browser is sent to the right address', () async {
+      await start();
+      final response = await openPlain('/anything');
+      expect(response.statusCode, 307);
+      expect(response.headers.value('location'), '${browser.origin}/');
+    });
+
+    test('nothing but the redirect is served without encryption', () async {
+      await start();
+      share.addFiles([
+        memoryFile('a.txt', [1]),
+      ]);
+      final response = await openPlain('/api/files');
+      expect(response.statusCode, 307);
+      expect(await response.length, 0);
+    });
+  });
+
+  test('a silent connection does not block others', () async {
+    await start();
+    final port = Uri.parse(browser.origin).port;
+    for (var i = 0; i < 20; i++) {
+      final socket = await Socket.connect(InternetAddress.loopbackIPv4, port);
+      addTearDown(socket.destroy);
+    }
+    final (response, _) = await browser.request('GET', '/');
+    expect(response.statusCode, 200);
+  });
+
   test('another website cannot act through the browser', () async {
     await start();
     await browser.connect(share.invite!.code);

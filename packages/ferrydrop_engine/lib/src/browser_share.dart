@@ -4,6 +4,7 @@ import 'dart:isolate';
 import 'dart:math';
 
 import 'browser_page.dart';
+import 'browser_server.dart';
 import 'device_identity.dart';
 import 'hex.dart';
 import 'incoming_transfer.dart';
@@ -123,11 +124,8 @@ class BrowserShare {
   }
 
   Future<HttpServer> _bind(int? port) async {
-    Future<HttpServer> bind(int port) => HttpServer.bindSecure(
-      InternetAddress.anyIPv4,
-      port,
-      _identity.securityContext,
-    );
+    Future<HttpServer> bind(int port) =>
+        bindBrowserServer(port, _identity.securityContext);
     if (port != null) return bind(port);
     try {
       return await bind(preferredPort);

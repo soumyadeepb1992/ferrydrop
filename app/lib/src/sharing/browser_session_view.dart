@@ -66,7 +66,10 @@ class _RunningSession extends StatelessWidget {
           for (final transfer in session.incoming)
             _IncomingCard(transfer, notifier),
           _FilesCard(session.files, notifier),
-          if (session.invite != null) _SecurityDetails(session.fingerprint),
+          if (session.invite != null) ...[
+            const _ConnectionHelp(),
+            _SecurityDetails(session.fingerprint),
+          ],
           const SizedBox(height: 8),
           OutlinedButton.icon(
             onPressed: notifier.stop,
@@ -107,7 +110,10 @@ class _InviteCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
-            const Text('Or type this in its browser:'),
+            const Text(
+              'Or type all of this in its browser, including https:// and the '
+              'number at the end:',
+            ),
             for (final (index, url) in invite.urls.indexed) ...[
               if (index == 1) const Text('If that does not open, try:'),
               SelectableText(url, style: text.titleMedium),
@@ -300,6 +306,28 @@ class _IncomingCard extends StatelessWidget {
       ),
     );
   }
+}
+
+class _ConnectionHelp extends StatelessWidget {
+  const _ConnectionHelp();
+
+  @override
+  Widget build(BuildContext context) => const ExpansionTile(
+    title: Text('If the page does not open'),
+    childrenPadding: EdgeInsets.fromLTRB(16, 0, 16, 16),
+    expandedCrossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text('1. Check that both devices use the same Wi-Fi, not a guest one.'),
+      SizedBox(height: 8),
+      Text('2. Turn off any VPN on both devices.'),
+      SizedBox(height: 8),
+      Text(
+        '3. Some Wi-Fi networks do not let devices reach each other. Stop '
+        'sharing, turn on the hotspot of one device, connect the other to it '
+        'and start again.',
+      ),
+    ],
+  );
 }
 
 class _SecurityDetails extends StatelessWidget {
