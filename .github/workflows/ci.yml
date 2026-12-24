@@ -70,7 +70,9 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: 30
-      - run: .github/scripts/check-android-app.sh FerryDrop-test.apk
+      - run: flutter build apk --release --target-platform android-x64
+        working-directory: app
+      - run: .github/scripts/check-android-app.sh FerryDrop-test.apk app/build/app/outputs/flutter-apk/app-release.apk
         timeout-minutes: 15
 
   # The downloads are for testing. Windows and macOS warn about them, because
