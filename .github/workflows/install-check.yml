@@ -20,7 +20,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           API: ${{ matrix.api }}
         run: |
-          set -x
+          set +e; set -x
           R=repos/$GITHUB_REPOSITORY/actions/artifacts
           gh api $R/17774332800/zip > old.apk
           gh api $R/17780045071/zip > new.apk
