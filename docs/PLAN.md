@@ -16,7 +16,20 @@ Safari, before the iPhone app exists.
 | 5 | iPhone app, and pairing by QR code | iPhone to Android, Windows, Mac or Linux, app to app |
 | 6 | Resume, history and error handling | Continue a transfer after the Wi-Fi drops |
 | 7 | "Move to a new phone" mode | A guided move of photos, videos, contacts and files |
-| 8 | Release builds, privacy policy and store checklist | Publish to the stores |
+| 8 | Two signed Android files, builds for the other systems, privacy policy and store checklist | Install FerryDrop on your own phone with one file, and publish it on Google Play with the other |
+
+## The two Android files in milestone 8
+
+| File | For | Notes |
+| --- | --- | --- |
+| `FerryDrop.apk` | Installing directly on your own phones | Signed with a permanent key, so a new version installs over the old one |
+| `FerryDrop.aab` | Uploading to Google Play | An app bundle, the format that Google Play requires for new apps. It cannot be installed directly |
+
+GitHub builds both from the same code. The signing key is kept in the
+repository's encrypted secrets and never in the code. Google Play signs its own
+copies with a key that Google holds, so a phone may have to uninstall one before
+it can install the other. The app ID cannot change after the first upload, so the
+owner confirms it before then.
 
 ## Needed from the owner
 
