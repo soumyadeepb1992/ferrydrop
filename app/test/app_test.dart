@@ -1,8 +1,12 @@
 import 'dart:async';
 
 import 'package:ferrydrop/src/common/format.dart';
+import 'package:ferrydrop/src/nearby/app_receiver.dart';
+import 'package:ferrydrop/src/nearby/connect_dialog.dart';
+import 'package:ferrydrop/src/questions/questions.dart';
 import 'package:ferrydrop/src/sharing/browser_session.dart';
 import 'package:ferrydrop_engine/ferrydrop_engine.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
@@ -23,6 +27,11 @@ Future<void> _open(WidgetTester tester, String screen) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _openReceiveByIcon(WidgetTester tester) async {
+  await tester.tap(find.byIcon(Icons.download_outlined).last);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   setUp(() {
     SharedPreferencesAsyncPlatform.instance =
@@ -35,10 +44,10 @@ void main() {
     await pumpApp(tester);
     expect(find.byType(NavigationRail), findsNothing);
     for (final (label, content) in [
-      ('Receive', 'Receive files from any device'),
+      ('Receive', 'From another FerryDrop app'),
       ('History', 'History is not ready yet'),
       ('Settings', 'Theme'),
-      ('Send', 'Send files to any device'),
+      ('Send', 'Nearby devices'),
     ]) {
       await _open(tester, label);
       expect(find.text(content), findsOneWidget);
@@ -90,9 +99,9 @@ void main() {
   testWidgets('starts sending and receiving', (tester) async {
     final session = FakeSession(const SessionOff());
     await pumpApp(tester, notifier: session);
-    await tester.tap(find.text('Choose files'));
+    await tester.tap(find.text('Send to a browser'));
     await _open(tester, 'Receive');
-    await tester.tap(find.text('Start receiving'));
+    await tester.tap(find.text('Receive from a browser'));
     expect(session.calls, ['shareFiles', 'start']);
   });
 
@@ -117,39 +126,50 @@ void main() {
   testWidgets('shows progress once connected', (tester) async {
     await pumpApp(
       tester,
-      size: const Size(360, 1200),
+      size: const Size(360, 1600),
       session: connectedSession,
+      transfers: exampleTransfers,
     );
     expect(find.text('Connected to Safari on iPhone'), findsOneWidget);
     expect(
-      find.text(
-        '30.0 MB of 90.0 MB, 10.0 MB per second, less than a minute left',
-      ),
+      find.text('30.0 MB of 90.0 MB, 10.0 MB per second, about 6 seconds left'),
       findsOneWidget,
     );
     expect(find.text('Saved in Downloads, under FerryDrop'), findsOneWidget);
+    expect(find.text('Waiting for Priya to accept'), findsOneWidget);
+    expect(find.text('https://example.com'), findsOneWidget);
     expect(find.text('3.4 MB, sent'), findsOneWidget);
     expect(find.text('1.2 GB of 4.8 GB sent'), findsOneWidget);
   });
 
-  group('when a browser offers files', () {
-    SessionOn offering() => SessionOn(
-      fingerprint: 'ab',
-      browserName: 'Chrome on Windows',
-      offer: IncomingOffer(
+  group('when another device asks', () {
+    OfferQuestion offer(Future<void> withdrawn) => OfferQuestion(
+      IncomingOffer(
         senderName: 'Chrome on Windows',
         plan: TransferPlan([
           for (var i = 1; i <= 7; i++) OfferedFile(['Trip', '$i.jpg'], 1000000),
         ]),
+        withdrawn: withdrawn,
+      ),
+    );
+
+    PairingQuestion pairing() => PairingQuestion(
+      PairingRequest(
+        deviceName: 'Priya',
+        code: '402913',
         withdrawn: Completer<void>().future,
       ),
     );
 
-    testWidgets('asks on any screen, and passes on the answer', (tester) async {
-      final session = FakeSession(const SessionOn(fingerprint: 'ab'));
-      await pumpApp(tester, notifier: session);
+    QuestionsNotifier questions(WidgetTester tester) =>
+        ProviderScope.containerOf(tester.element(find.byType(Scaffold)))
+            .read(questionProvider.notifier);
+
+    testWidgets('shows one question at a time, on any screen', (tester) async {
+      await pumpApp(tester);
       await _open(tester, 'Settings');
-      session.show(offering());
+      final accepted = questions(tester).ask(offer(Completer<void>().future));
+      final paired = questions(tester).ask(pairing());
       await tester.pumpAndSettle();
       expect(find.text('Accept 7 files?'), findsOneWidget);
       expect(
@@ -157,23 +177,61 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('and 2 files more'), findsOneWidget);
+      expect(find.text('402 913'), findsNothing);
 
       await tester.tap(find.text('Accept'));
+      expect(await accepted, isTrue);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(AlertDialog), findsNothing);
+      await tester.pump(const Duration(milliseconds: 400));
       await tester.pumpAndSettle();
-      expect(session.calls, ['answerOffer true']);
+      expect(find.text('Pair with Priya?'), findsOneWidget);
+      expect(find.text('402 913'), findsOneWidget);
+      await tester.tap(find.text('Decline'));
+      expect(await paired, isFalse);
+      await tester.pumpAndSettle(const Duration(seconds: 1));
       expect(find.byType(AlertDialog), findsNothing);
     });
 
-    testWidgets('stops asking if the browser gives up', (tester) async {
-      final session = FakeSession(const SessionOn(fingerprint: 'ab'));
-      await pumpApp(tester, notifier: session);
-      session.show(offering());
+    testWidgets('stops asking if the other device gives up', (tester) async {
+      await pumpApp(tester);
+      final withdrawn = Completer<void>();
+      final answer = questions(tester).ask(offer(withdrawn.future));
       await tester.pumpAndSettle();
-      session.show(const SessionOn(fingerprint: 'ab'));
-      await tester.pumpAndSettle();
+      withdrawn.complete();
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+      expect(await answer, isFalse);
       expect(find.byType(AlertDialog), findsNothing);
-      expect(find.text('The code has ended'), findsOneWidget);
     });
+  });
+
+  testWidgets('turns receiving off and on', (tester) async {
+    await pumpApp(tester);
+    await _open(tester, 'Receive');
+    expect(find.text('192.168.1.20'), findsOneWidget);
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    expect(find.text('Other devices cannot find this one.'), findsOneWidget);
+    expect(find.text('192.168.1.20'), findsNothing);
+  });
+
+  testWidgets('refuses a wrong address and an empty text', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(find.text('Enter an address'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '192.168.1');
+    await tester.tap(find.text('Connect'));
+    await tester.pumpAndSettle();
+    expect(find.text('Copy all of it, including the dots.'), findsOneWidget);
+  });
+
+  test('reads typed addresses', () {
+    expect(parseAddress(' 192.168.1.20 ')!.port, preferredAppPort);
+    expect(parseAddress('10.0.0.5:5000')!.port, 5000);
+    for (final wrong in ['', 'a.b.c.d', '1.2.3.400', '1.2.3.4:0', '1.2.3']) {
+      expect(parseAddress(wrong), isNull, reason: wrong);
+    }
   });
 
   group('on a small phone with very large text', () {
@@ -185,8 +243,16 @@ void main() {
       testWidgets('fits $name', (tester) async {
         tester.platformDispatcher.textScaleFactorTestValue = 2;
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-        await pumpApp(tester, size: const Size(320, 480), session: session);
-        if (session is SessionOn) {
+        await pumpApp(
+          tester,
+          size: const Size(320, 480),
+          session: session,
+          transfers: exampleTransfers,
+          devices: exampleDevices,
+        );
+        if (session is SessionOff) {
+          await _openReceiveByIcon(tester);
+        } else {
           await tester.scrollUntilVisible(
             find.text('Stop sharing'),
             200,
@@ -212,7 +278,7 @@ void main() {
   ]) {
     testWidgets('meets accessibility guidelines with $name', (tester) async {
       final semantics = tester.ensureSemantics();
-      await pumpApp(tester, session: session);
+      await pumpApp(tester, session: session, devices: exampleDevices);
       await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
       await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
       await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
@@ -226,10 +292,15 @@ void main() {
     expect(formatSize(999), '999 bytes');
     expect(formatSize(1500), '2 KB');
     expect(formatSize(4294967296), '4.3 GB');
-    expect(
-      formatTimeLeft(const Duration(seconds: 59)),
-      'less than a minute left',
-    );
+    for (final (seconds, text) in [
+      (0, 'about 1 second left'),
+      (7, 'about 7 seconds left'),
+      (41, 'about 45 seconds left'),
+      (45, 'about 45 seconds left'),
+      (56, 'about 1 min left'),
+    ]) {
+      expect(formatTimeLeft(Duration(seconds: seconds)), text);
+    }
     expect(formatTimeLeft(const Duration(minutes: 5)), 'about 5 min left');
     expect(
       formatTimeLeft(const Duration(minutes: 90)),

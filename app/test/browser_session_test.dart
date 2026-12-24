@@ -3,8 +3,11 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:ferrydrop/src/platform/device_platform.dart';
+import 'package:ferrydrop/src/questions/questions.dart';
 import 'package:ferrydrop/src/settings/theme_mode_provider.dart';
 import 'package:ferrydrop/src/sharing/browser_session.dart';
+import 'package:ferrydrop/src/texts/received_texts.dart';
+import 'package:ferrydrop/src/transfers/transfers.dart';
 import 'package:ferrydrop_engine/ferrydrop_engine.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -51,7 +54,10 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
-    container.listen(browserSessionProvider, (_, _) {});
+    container
+      ..listen(browserSessionProvider, (_, _) {})
+      ..listen(questionProvider, (_, _) {})
+      ..listen(transfersProvider, (_, _) {});
   });
 
   test('sends and receives files, then stops', () async {
@@ -117,8 +123,12 @@ void main() {
         ],
       }),
     );
-    await until((session) => session.offer != null);
-    notifier().answerOffer(accept: true);
+    while (container.read(questionProvider) == null) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    container
+        .read(questionProvider.notifier)
+        .answer(container.read(questionProvider)!, accept: true);
     await offered;
     await request('PUT', '$transfer/files/0?offset=0', [8, 9]);
     await request(
@@ -128,12 +138,19 @@ void main() {
         'sha256': '${sha256.convert([8, 9])}',
       }),
     );
-    final done = await until(
-      (session) => session.incoming.single.state == ReceivedState.saved,
-    );
-    expect(done.incoming.single.title, 'b.txt');
+    while (container.read(transfersProvider).single.isRunning) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    final done = container.read(transfersProvider).single;
+    expect(done.state, TransferState.done);
+    expect(done.title, 'b.txt');
     expect(File('${folder.path}/b.txt').readAsBytesSync(), [8, 9]);
     expect(platform.inGallery, ['b.txt']);
+
+    notifier().addText('hello');
+    await until((session) => session.texts.containsValue('hello'));
+    await request('POST', 'text', json({'text': 'hi'}));
+    expect(container.read(receivedTextsProvider).single.text, 'hi');
 
     await notifier().stop();
     expect(container.read(browserSessionProvider), isA<SessionOff>());

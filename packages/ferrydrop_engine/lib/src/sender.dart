@@ -12,6 +12,9 @@ import 'random_bytes.dart';
 import 'sendable_file.dart';
 import 'sha256_builder.dart';
 
+/// A device that answered at an address.
+typedef FoundPeer = ({String host, int port, String fingerprint, String name});
+
 /// Pairs with other devices and sends them files.
 class Sender {
   Sender({
@@ -77,6 +80,45 @@ class Sender {
     throw failure;
   }
 
+  /// Finds the first of [hosts] that answers, and which device is there.
+  ///
+  /// The name proves nothing. The fingerprint does, but only once a later
+  /// connection insists on it.
+  Future<FoundPeer> identify(List<String> hosts, int port) async {
+    if (hosts.isEmpty) {
+      throw const TransferException(TransferFailure.connectionLost);
+    }
+    final connections = [for (final host in hosts) PeerConnection(host, port)];
+    final found = Completer<FoundPeer>();
+    var left = connections.length;
+    for (final connection in connections) {
+      unawaited(
+        connection
+            .send('GET', 'device', timeout: const Duration(seconds: 5))
+            .then((answer) {
+              final peer = (
+                host: connection.host,
+                port: port,
+                fingerprint: connection.fingerprint,
+                name: cleanDeviceName(_nameIn(answer)),
+              );
+              if (!found.isCompleted) found.complete(peer);
+            })
+            .onError<TransferException>((error, _) {
+              left--;
+              if (left == 0 && !found.isCompleted) found.completeError(error);
+            }),
+      );
+    }
+    try {
+      return await found.future;
+    } finally {
+      for (final connection in connections) {
+        connection.close();
+      }
+    }
+  }
+
   /// Starts pairing with a device whose identity is not known yet. Show the
   /// returned code, and confirm only if the other screen shows the same one.
   Future<PairingAttempt> pair(String host, int port) async {
@@ -134,6 +176,28 @@ class Sender {
     }
   }
 
+  /// Whether [device] still remembers the pairing.
+  Future<bool> isPaired({
+    required String host,
+    required int port,
+    required PairedDevice device,
+  }) async {
+    final connection = PeerConnection(
+      host,
+      port,
+      fingerprint: device.fingerprint,
+    );
+    try {
+      await _logIn(connection, device);
+      return true;
+    } on TransferException catch (error) {
+      if (error.failure == TransferFailure.notPaired) return false;
+      rethrow;
+    } finally {
+      connection.close();
+    }
+  }
+
   /// Offers [files] to a paired [device] and sends them once accepted.
   OutgoingTransfer send({
     required String host,
@@ -141,6 +205,49 @@ class Sender {
     required PairedDevice device,
     required List<SendableFile> files,
   }) => OutgoingTransfer._(this, host, port, device, files).._start();
+
+  /// Sends a text or link to a paired [device].
+  Future<void> sendText({
+    required String host,
+    required int port,
+    required PairedDevice device,
+    required String text,
+  }) async {
+    final connection = PeerConnection(
+      host,
+      port,
+      fingerprint: device.fingerprint,
+    );
+    try {
+      await _logIn(connection, device);
+      await connection.send('POST', 'text', json: {'text': text});
+    } finally {
+      connection.close();
+    }
+  }
+
+  /// Proves to the receiver that this is the device it paired with.
+  Future<void> _logIn(PeerConnection connection, PairedDevice device) async {
+    final answer = await connection.send('POST', 'challenge');
+    final challenge = _secretIn(answer, 'challenge');
+    final session = await connection.send(
+      'POST',
+      'session',
+      json: {
+        'fingerprint': identity.fingerprint,
+        'challenge': toHex(challenge),
+        'proof': toHex(
+          sessionProof(
+            sharedKey: device.sharedKey,
+            initiator: identity.fingerprint,
+            receiver: device.fingerprint,
+            challenge: challenge,
+          ),
+        ),
+      },
+    );
+    connection.token = toHex(_secretIn(session, 'token'));
+  }
 
   // Longer than the receiver allows, so that its answer always wins.
   static const _answerTimeout = Duration(minutes: 3);
@@ -223,10 +330,14 @@ class OutgoingTransfer {
   final _cancelled = Completer<void>();
   late PeerConnection _connection = _connect();
   int _sentBytes = 0;
+  bool _isAccepted = false;
 
   late final int totalBytes = files.fold(0, (sum, file) => sum + file.size);
 
   int get sentBytes => _sentBytes;
+
+  /// Whether the other person has accepted the files.
+  bool get isAccepted => _isAccepted;
 
   /// Emits [sentBytes] every time it changes, which can be thousands of times a
   /// second. It goes back when data was lost and has to be sent again.
@@ -271,13 +382,14 @@ class OutgoingTransfer {
   Future<void> _sendWithRetries() async {
     var attempts = 0;
     var furthest = 0;
-    var isAccepted = false;
     while (true) {
       try {
-        if (_connection.token == null) await _authenticate();
-        if (!isAccepted) {
+        if (_connection.token == null) {
+          await _sender._logIn(_connection, device);
+        }
+        if (!_isAccepted) {
           await _offer();
-          isAccepted = true;
+          _isAccepted = true;
         }
         return await _sendFiles();
       } on TransferException catch (error) {
@@ -299,28 +411,6 @@ class OutgoingTransfer {
         _connection = _connect();
       }
     }
-  }
-
-  Future<void> _authenticate() async {
-    final answer = await _connection.send('POST', 'challenge');
-    final challenge = _secretIn(answer, 'challenge');
-    final session = await _connection.send(
-      'POST',
-      'session',
-      json: {
-        'fingerprint': _sender.identity.fingerprint,
-        'challenge': toHex(challenge),
-        'proof': toHex(
-          sessionProof(
-            sharedKey: device.sharedKey,
-            initiator: _sender.identity.fingerprint,
-            receiver: device.fingerprint,
-            challenge: challenge,
-          ),
-        ),
-      },
-    );
-    _connection.token = toHex(_secretIn(session, 'token'));
   }
 
   Future<void> _offer() => _connection.send(
@@ -396,7 +486,7 @@ class OutgoingTransfer {
     _connection.close();
     _connection = _connect();
     try {
-      await _authenticate();
+      await _sender._logIn(_connection, device);
       await _connection.send('DELETE', 'transfers/$_id');
     } on TransferException {
       // The receiver is gone, or has already ended the transfer.

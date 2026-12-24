@@ -5,7 +5,11 @@ import 'package:ferrydrop_engine/ferrydrop_engine.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../platform/device_platform.dart';
+import '../platform/keep_awake.dart';
+import '../questions/questions.dart';
 import '../settings/device_name_provider.dart';
+import '../texts/received_texts.dart';
+import '../transfers/transfers.dart';
 
 final browserSessionProvider =
     NotifierProvider<BrowserSessionNotifier, BrowserSession>(
@@ -37,8 +41,7 @@ class SessionOn extends BrowserSession {
     this.invite,
     this.browserName,
     this.files = const [],
-    this.incoming = const [],
-    this.offer,
+    this.texts = const {},
   });
 
   /// How a browser can connect, or null if the code has been used or has ended.
@@ -48,10 +51,9 @@ class SessionOn extends BrowserSession {
   final String? browserName;
   final String fingerprint;
   final List<SharedFile> files;
-  final List<ReceivedTransfer> incoming;
 
-  /// Files that the browser wants to send, waiting for an answer.
-  final IncomingOffer? offer;
+  /// The texts that the browser shows, by ID.
+  final Map<String, String> texts;
 }
 
 class SharedFile {
@@ -68,44 +70,18 @@ class SharedFile {
   final int sentBytes;
 }
 
-enum ReceivedState { receiving, saved, stopped }
-
-class ReceivedTransfer {
-  const ReceivedTransfer({
-    required this.id,
-    required this.title,
-    required this.totalBytes,
-    required this.receivedBytes,
-    this.state = ReceivedState.receiving,
-    this.failure,
-    this.elapsed = Duration.zero,
-  });
-
-  final int id;
-
-  /// The file's name, or how many files there are.
-  final String title;
-  final int totalBytes;
-  final int receivedBytes;
-  final ReceivedState state;
-  final TransferFailure? failure;
-  final Duration elapsed;
-}
-
 class BrowserSessionNotifier extends Notifier<BrowserSession> {
-  BrowserShare? _share;
-  final _incoming = <_Incoming>[];
-  ({IncomingOffer offer, Completer<bool> answer})? _question;
-  Timer? _refresh;
+  BackgroundBrowserShare? _share;
+
+  /// Changes whenever sharing starts or stops, because a last change can still
+  /// arrive from a share that is stopping.
+  int _session = 0;
 
   DevicePlatform get _platform => ref.read(devicePlatformProvider);
 
   @override
   BrowserSession build() {
-    ref.onDispose(() {
-      _refresh?.cancel();
-      unawaited(_share?.stop());
-    });
+    ref.onDispose(() => unawaited(_share?.stop()));
     return const SessionOff();
   }
 
@@ -114,27 +90,32 @@ class BrowserSessionNotifier extends Notifier<BrowserSession> {
     final files = await _platform.pickFiles();
     if (files.isEmpty) return;
     if (_share == null) await start();
-    _share?.addFiles(files);
+    await _share?.addFiles(files);
   }
 
   /// Starts sharing, if it is not running yet.
   Future<void> start() async {
     if (state is! SessionOff) return;
     state = const SessionStarting();
+    final session = ++_session;
+    final questions = ref.read(questionProvider.notifier);
     try {
       final folder = await _platform.receivedFilesFolder();
-      final share = BrowserShare(
+      final addresses = await ref.read(localAddressesProvider)();
+      final engine = await ref.read(engineProvider.future);
+      _share = await engine.startBrowserShare(
         deviceName: await ref.read(deviceNameProvider.future),
         destination: folder,
-        onOffer: _ask,
-        onTransfer: _track,
-        onChange: _scheduleRefresh,
-        freeSpace: () => _platform.freeSpace(folder),
+        addresses: addresses,
+        onOffer: (offer) => questions.ask(OfferQuestion(offer)),
+        onTransfer: ref.read(transfersProvider.notifier).trackIncoming,
+        onText: ref.read(receivedTextsProvider.notifier).add,
+        onChange: (share) {
+          if (session == _session) _show(share);
+        },
+        freeSpace: freeSpaceOf(_platform, folder),
       );
-      await share.start(addresses: await ref.read(localAddressesProvider)());
-      _share = share;
-      await _platform.startKeepingAwake();
-      _show();
+      await ref.read(keepAwakeProvider).start(this);
     } on SocketException {
       state = const SessionOff(
         problem:
@@ -142,11 +123,7 @@ class BrowserSessionNotifier extends Notifier<BrowserSession> {
             'again. The other device must use the same one.',
       );
     } on FileSystemException {
-      state = const SessionOff(
-        problem:
-            'FerryDrop cannot save files to Downloads. Allow it to use '
-            'storage in the system settings, then try again.',
-      );
+      state = const SessionOff(problem: storageProblem);
     }
   }
 
@@ -154,118 +131,31 @@ class BrowserSessionNotifier extends Notifier<BrowserSession> {
     final share = _share;
     if (share == null) return;
     _share = null;
-    _refresh?.cancel();
-    _refresh = null;
+    _session++;
     state = const SessionOff();
     await share.stop();
-    _incoming.clear();
-    await _platform.stopKeepingAwake();
+    await ref.read(keepAwakeProvider).stop(this);
   }
 
-  void createInvite() => _share?.createInvite();
+  void createInvite() => unawaited(_share?.createInvite());
 
-  void removeFile(String id) => _share?.removeFile(id);
+  void removeFile(String id) => unawaited(_share?.removeFile(id));
 
-  void answerOffer({required bool accept}) {
-    _question?.answer.complete(accept);
-    _question = null;
-    _show();
-  }
+  void addText(String text) => unawaited(_share?.addText(text));
 
-  void cancelIncoming(int id) =>
-      unawaited(_incoming.firstWhere((t) => t.id == id).transfer.cancel());
+  void removeText(String id) => unawaited(_share?.removeText(id));
 
-  Future<bool> _ask(IncomingOffer offer) {
-    final question = _question = (offer: offer, answer: Completer<bool>());
-    unawaited(
-      offer.withdrawn.then((_) {
-        if (_question != question) return;
-        _question = null;
-        _show();
-      }),
-    );
-    _show();
-    return question.answer.future;
-  }
-
-  void _track(IncomingTransfer transfer) {
-    final incoming = _Incoming(_incoming.length, transfer);
-    _incoming.insert(0, incoming);
-    transfer.progress.listen((_) => _scheduleRefresh());
-    unawaited(
-      transfer.done.then(
-        (files) async {
-          incoming.finish(ReceivedState.saved);
-          _show();
-          await _platform.showInGallery(files);
-        },
-        onError: (Object error) {
-          incoming.finish(ReceivedState.stopped);
-          if (error is TransferException) incoming.failure = error.failure;
-          _show();
-        },
-      ),
-    );
-    _show();
-  }
-
-  /// Progress arrives thousands of times a second, far more than a screen can
-  /// show.
-  void _scheduleRefresh() =>
-      _refresh ??= Timer(const Duration(milliseconds: 200), () {
-        _refresh = null;
-        _show();
-      });
-
-  void _show() {
-    final share = _share;
-    if (share == null || !ref.mounted) return;
-    final invite = share.invite;
+  void _show(BrowserShareState share) {
+    if (!ref.mounted) return;
     state = SessionOn(
-      invite: invite == null
-          ? null
-          : (urls: invite.urls, code: invite.code, link: invite.link),
+      invite: share.invite,
       browserName: share.browserName,
       fingerprint: share.fingerprint,
-      offer: _question?.offer,
+      texts: share.texts,
       files: [
-        for (final MapEntry(key: id, value: file) in share.files.entries)
-          SharedFile(
-            id: id,
-            name: file.path,
-            size: file.size,
-            sentBytes: share.sentBytes(id),
-          ),
+        for (final (:id, :name, :size, :sentBytes) in share.files)
+          SharedFile(id: id, name: name, size: size, sentBytes: sentBytes),
       ],
-      incoming: [for (final incoming in _incoming) incoming.describe()],
-    );
-  }
-}
-
-class _Incoming {
-  _Incoming(this.id, this.transfer);
-
-  final int id;
-  final IncomingTransfer transfer;
-  final _watch = Stopwatch()..start();
-  ReceivedState _state = ReceivedState.receiving;
-  TransferFailure? failure;
-
-  void finish(ReceivedState state) {
-    _watch.stop();
-    _state = state;
-  }
-
-  ReceivedTransfer describe() {
-    final files = transfer.plan.files;
-    return ReceivedTransfer(
-      id: id,
-      title: files.length == 1 ? files.single.name : '${files.length} files',
-      totalBytes: transfer.plan.totalBytes,
-      receivedBytes: transfer.receivedBytes,
-      state: _state,
-      failure: failure,
-      elapsed: _watch.elapsed,
     );
   }
 }

@@ -78,6 +78,7 @@ void main() {
       onPairing: (_) async => false,
       onOffer: (_) async => true,
       onTransfer: (_) {},
+      onText: (_, _) {},
     );
     await aliceReceiver.start();
     addTearDown(aliceReceiver.stop);
@@ -97,6 +98,72 @@ void main() {
         )
         .done;
     expect(File('${aliceFolder.path}/hello.txt').existsSync(), isTrue);
+  });
+
+  test('sends a text or link', () async {
+    await connect();
+    Future<void> send(String text) => alice.sender.sendText(
+      host: '127.0.0.1',
+      port: bob.receiver.port,
+      device: device,
+      text: text,
+    );
+    await send('https://example.com/?q=छुट्टी\n🌴');
+    expect(bob.texts, [('Alice', 'https://example.com/?q=छुट्टी\n🌴')]);
+    await expectLater(send(' \n'), failsWith(TransferFailure.incompatible));
+    expect(bob.texts, hasLength(1));
+  });
+
+  test('never uses a proxy', () async {
+    await connect();
+    await HttpOverrides.runWithHttpOverrides(
+      () => alice.sender.identify(['127.0.0.1'], bob.receiver.port),
+      _ProxyEverywhere(),
+    );
+  });
+
+  test('finds out which device answers', () async {
+    await connect();
+    final peer = await alice.sender.identify([
+      '127.0.0.9',
+      '127.0.0.1',
+    ], bob.receiver.port);
+    expect(peer.fingerprint, bobIdentity.fingerprint);
+    expect(peer.name, 'Bob');
+
+    bob.receiver.deviceName = 'Robert';
+    expect(
+      (await alice.sender.identify(['127.0.0.1'], bob.receiver.port)).name,
+      'Robert',
+    );
+    for (final hosts in [
+      <String>[],
+      ['127.0.0.1'],
+    ]) {
+      await expectLater(
+        alice.sender.identify(hosts, 1),
+        failsWith(TransferFailure.connectionLost),
+      );
+    }
+  });
+
+  test('a second receiver leaves unfinished files alone', () async {
+    await connect();
+    final partial = File('${bob.folder.path}/.ferrydrop-partial/now/0.part')
+      ..createSync(recursive: true);
+    final second = Receiver(
+      identity: aliceIdentity,
+      deviceName: 'Browser',
+      pairedDevices: InMemoryPairedDevices(),
+      destination: bob.folder,
+      onPairing: (_) async => false,
+      onOffer: (_) async => false,
+      onTransfer: (_) {},
+      onText: (_, _) {},
+    );
+    await second.start();
+    await second.stop();
+    expect(partial.existsSync(), isTrue);
   });
 
   test('never replaces an existing file', () async {
@@ -340,3 +407,10 @@ SendableFile _endlessFile() => SendableFile(
     }
   },
 );
+
+/// Like a computer whose settings name a web proxy.
+class _ProxyEverywhere extends HttpOverrides {
+  @override
+  String findProxyFromEnvironment(Uri url, Map<String, String>? environment) =>
+      'PROXY 127.0.0.1:1';
+}

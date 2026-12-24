@@ -1,7 +1,8 @@
 # Architecture
 
-This is the design for milestones 2 to 8. The transfer engine and browser mode
-exist so far. The app does not offer app-to-app transfers yet.
+This is the design for milestones 2 to 8. The transfer engine, browser mode and
+app-to-app transfers exist so far. The app pairs by comparing codes. The engine
+also supports QR codes, but the app cannot scan them yet.
 
 ## Parts
 
@@ -26,9 +27,11 @@ of platforms works without code for that specific pair.
 
 ## Finding each other
 
-1. **Automatic:** devices announce `_ferrydrop._tcp` with mDNS/Bonjour. The
-   announcement holds a display name, port and protocol version. Any device on
-   the network can read it.
+1. **Automatic:** devices announce `_ferrydrop._tcp` with mDNS/Bonjour while the
+   app is open and "Ready to receive" is on. The announcement holds a display
+   name, IPv4 addresses, port, protocol version and the start of the certificate
+   fingerprint. Any device on the network can read it, and any device can fake
+   it, so it only says where to look.
 2. **QR code:** holds the address, the certificate fingerprint and a one-time
    secret.
 3. **Typed address:** for networks that block discovery.
@@ -65,6 +68,10 @@ receiver sends a random challenge, and the sender answers with an HMAC of it,
 keyed with the shared key. The HMAC also covers both fingerprints, so it is
 useless against any other device. This works in both directions, so pairing once
 is enough.
+
+A device forgotten in Settings must pair again before it can send anything. Keys
+are left out of backups, because a copy on another device could pretend to be
+this one.
 
 ## Sending files
 
@@ -103,13 +110,17 @@ sequenceDiagram
 
 ### Speed
 
-Checksums and encryption run on one processor core. The 4 GB test
-reaches about 20 MB per second, with one core doing the work of both devices. If real phones turn out slower than their
-Wi-Fi, moving checksums to a second core is the first thing to try.
+The engine runs in its own isolate, a separate thread with its own memory. When
+it shared the screen's thread, a real transfer on Linux ran at 2.4 MB per second
+instead of 20, because each small step waited for the screen. `BackgroundEngine`
+hides this from the rest of the app.
 
-The engine runs in the same isolate as the screens. Its work comes in small
-pieces, so screens should stay smooth, but if they stutter on real phones the
-engine must move to a background isolate.
+Checksums and encryption run on one processor core. The 4 GB test reaches about
+20 MB per second, with one core doing the work of both devices. If real phones
+turn out slower than their Wi-Fi, moving checksums to a second core is the first
+thing to try.
+
+Connections never use a web proxy, even if the system has one.
 
 ### Requests
 
@@ -121,6 +132,8 @@ of the codes in `TransferFailure`.
 | `POST /v1/pair/invite` | Pair after scanning a QR code |
 | `POST /v1/pair/start`, then `POST /v1/pair/reveal` | Pair by comparing codes |
 | `POST /v1/challenge`, then `POST /v1/session` | Prove identity and get a session token |
+| `GET /v1/device` | Ask for the display name, and see the certificate |
+| `POST /v1/text` | Send a text or link |
 | `PUT /v1/transfers/{id}` | Offer files. Answers once the user decides |
 | `GET /v1/transfers/{id}` | Ask how much has arrived |
 | `PUT /v1/transfers/{id}/files/{n}?offset={bytes}` | Send file contents |
@@ -132,6 +145,9 @@ of the codes in `TransferFailure`.
 The other device may be hostile. File names pass through `safeFileName` or
 `safeRelativePath`, which stop path traversal, names reserved by Windows, and
 invisible characters that disguise a file's extension.
+
+Every offer of files needs a yes. Texts from paired devices appear at once, but
+as plain text without links to tap.
 
 ## Browser mode
 
@@ -185,7 +201,8 @@ best alternative.
 | Android | Picked files are read in place, because copying a large video first would need twice the space. Files are saved in Downloads, which needs a permission only on Android 10 and older. Long transfers use a [`connectedDevice` foreground service](https://developer.android.com/develop/background-work/services/fgs/service-types), whose documented uses include external devices reached over a network. |
 | iPhone | Declares `NSBonjourServices` and `NSLocalNetworkUsageDescription`. The screen stays awake during a transfer. |
 | Windows | The firewall may ask for permission the first time a device receives. |
-| Mac | The sandbox needs the network client, network server and user-selected file entitlements. |
+| Mac | The sandbox needs the network client, network server, Downloads and user-selected file entitlements. Unsigned test builds must use the older login keychain. |
+| Linux | Needs Avahi to find devices, and a keyring for the private key. |
 
 Received files go to a folder the user can open. Files are chosen with system
 pickers, so FerryDrop does not need access to all storage.

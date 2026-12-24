@@ -13,6 +13,9 @@ class PeerConnection {
     _client = HttpClient(context: SecurityContext(withTrustedRoots: false))
       ..connectionTimeout = const Duration(seconds: 5)
       ..autoUncompress = false
+      // Files go straight to the other device, even on a computer that uses a
+      // proxy for the web.
+      ..findProxy = null
       // Always called, because no certificate authority is trusted.
       ..badCertificateCallback = (certificate, _, _) {
         final actual = fingerprintOf(certificate.der);

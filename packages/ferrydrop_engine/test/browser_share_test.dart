@@ -75,15 +75,18 @@ void main() {
   late BrowserShare share;
   late _Browser browser;
   late Future<bool> Function(IncomingOffer) onOffer;
+  late List<(String, String)> texts;
 
   Future<void> start({Duration lifetime = const Duration(minutes: 10)}) async {
     folder = await tempFolder();
     onOffer = (_) async => true;
+    texts = [];
     share = BrowserShare(
       deviceName: 'My phone',
       destination: folder,
       onOffer: (offer) => onOffer(offer),
       onTransfer: (_) {},
+      onText: (sender, text) => texts.add((sender, text)),
       onChange: () {},
       inviteLifetime: lifetime,
     );
@@ -151,6 +154,7 @@ void main() {
       for (final (method, path) in [
         ('GET', '/api/files'),
         ('GET', '/api/files/$file'),
+        ('POST', '/api/text'),
         ('PUT', '/api/transfers/$_id'),
         ('GET', '/api/transfers/$_id'),
       ]) {
@@ -236,6 +240,7 @@ void main() {
       expect(list, {
         'name': 'My phone',
         'isDownloading': false,
+        'texts': <String>[],
         'files': [
           {'id': id, 'name': "Trip/it's छुट्टी.jpg", 'size': 200000},
         ],
@@ -304,6 +309,30 @@ void main() {
       share.removeFile(id);
       expect((await browser.json('GET', '/api/files/$id')).$1, 404);
     });
+  });
+
+  test('exchanges texts', () async {
+    await start();
+    await browser.connect(share.invite!.code);
+    share.addText('hello');
+    final (_, list) = await browser.json('GET', '/api/files');
+    expect((list! as Map)['texts'], ['hello']);
+    share.removeText(share.texts.keys.single);
+    expect(share.texts, isEmpty);
+
+    expect((await browser.json('POST', '/api/text', {'text': 'hi'})).$1, 200);
+    expect(texts, [('Safari on iPhone', 'hi')]);
+    for (final wrong in [
+      {'text': ' '},
+      {'text': 5},
+      {'text': 'x' * 300000},
+    ]) {
+      final (status, _) = await browser
+          .json('POST', '/api/text', wrong)
+          .onError<Exception>((_, _) => (400, null));
+      expect(status, 400);
+    }
+    expect(texts, hasLength(1));
   });
 
   group('uploading', () {

@@ -36,6 +36,7 @@ class TestReceiver {
       onPairing: (request) => test.onPairing(request),
       onOffer: (offer) => test.onOffer(offer),
       onTransfer: test._transfers.add,
+      onText: (sender, text) => test.texts.add((sender, text)),
       freeSpace: freeSpace,
       answerTimeout: answerTimeout,
       idleTimeout: idleTimeout,
@@ -47,6 +48,7 @@ class TestReceiver {
 
   final Directory folder;
   final paired = InMemoryPairedDevices();
+  final texts = <(String, String)>[];
   late final Receiver receiver;
   final _transfers = StreamController<IncomingTransfer>();
   late final transfers = StreamIterator(_transfers.stream);

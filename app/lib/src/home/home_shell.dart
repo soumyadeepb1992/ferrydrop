@@ -2,10 +2,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../history/history_screen.dart';
+import '../nearby/app_receiver.dart';
+import '../questions/question_dialog.dart';
+import '../questions/questions.dart';
 import '../receive/receive_screen.dart';
 import '../send/send_screen.dart';
 import '../settings/settings_screen.dart';
-import '../sharing/offer_dialog.dart';
+import '../texts/received_texts.dart';
+import '../transfers/transfers.dart';
 
 typedef _Destination = ({
   String label,
@@ -52,6 +56,7 @@ class HomeShell extends ConsumerStatefulWidget {
 
 class _HomeShellState extends ConsumerState<HomeShell> {
   static const _railBreakpoint = 600.0;
+  static const _receiveIndex = 1;
 
   int _selected = 0;
 
@@ -59,17 +64,31 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    // Here rather than on one screen, so that the question appears whichever
-    // screen is open.
-    ref.listen(pendingOfferProvider, (_, offer) {
-      if (offer == null) return;
-      showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) =>
-            PopScope(canPop: false, child: OfferDialog(offer: offer)),
-      );
-    });
+    // Here rather than on one screen, so that these work whichever screen is
+    // open.
+    ref
+      ..listen(appReceiverProvider, (_, _) {})
+      ..listen(questionProvider, (_, question) {
+        if (question != null) showQuestion(context, question);
+      })
+      ..listen(transfersProvider, (before, now) {
+        final isNew = now.length > (before?.length ?? 0);
+        if (isNew && now.first.isIncoming) _select(_receiveIndex);
+      })
+      ..listen(receivedTextsProvider, (before, now) {
+        final isNew = now.isNotEmpty && !(before ?? const []).contains(now[0]);
+        if (!isNew || _selected == _receiveIndex) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('${now.first.senderName} sent you a text'),
+            persist: false,
+            action: SnackBarAction(
+              label: 'Show',
+              onPressed: () => _select(_receiveIndex),
+            ),
+          ),
+        );
+      });
     final isWide = MediaQuery.sizeOf(context).width >= _railBreakpoint;
     final screen = SafeArea(child: _destinations[_selected].screen);
 
