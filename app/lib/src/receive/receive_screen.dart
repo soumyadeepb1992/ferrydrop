@@ -1,15 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../common/empty_state.dart';
+import '../sharing/browser_session_view.dart';
 
 class ReceiveScreen extends StatelessWidget {
   const ReceiveScreen({super.key});
 
   @override
-  Widget build(BuildContext context) => const EmptyState(
+  Widget build(BuildContext context) => BrowserSessionView(
     icon: Icons.download,
-    title: 'Receiving is not ready yet',
+    title: 'Receive files from any device',
     message:
-        'This early version is for checking that FerryDrop installs and opens.',
+        'The other phone or laptop sends them from its browser. It does not '
+        'need FerryDrop.',
+    actionLabel: 'Start receiving',
+    onStart: (session) => session.start(),
   );
 }

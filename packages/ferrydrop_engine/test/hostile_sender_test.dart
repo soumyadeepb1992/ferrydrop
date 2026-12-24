@@ -116,22 +116,29 @@ void main() {
     });
   }
 
-  test('cannot send more, or less, than it offered', () async {
+  test('cannot send more than it offered, or skip ahead', () async {
     await offer(_one('a.txt', 3));
-    for (final bytes in [
-      [1, 2, 3, 4],
-      [1, 2],
+    for (final attempt in [
+      () => upload([1, 2, 3, 4]),
+      () => upload([1], index: 1),
+      () => upload([3], offset: 2),
     ]) {
-      await expectLater(upload(bytes), throwsA(isA<TransferException>()));
+      await expectLater(attempt(), throwsA(isA<TransferException>()));
     }
-    await expectLater(upload([1], index: 1), throwsA(isA<TransferException>()));
+    Future<Object?> files() async =>
+        (await connection.send('GET', 'transfers/$_id'))['files'];
+    expect(await files(), [
+      {'received': 0, 'done': false},
+    ]);
+
+    // Sending in pieces is fine, but not going past the end.
+    await upload([1, 2]);
     await expectLater(
-      upload([3], offset: 2),
+      upload([3, 4], offset: 2),
       throwsA(isA<TransferException>()),
     );
-    final status = await connection.send('GET', 'transfers/$_id');
-    expect(status['files'], [
-      {'received': 0, 'done': false},
+    expect(await files(), [
+      {'received': 2, 'done': false},
     ]);
   });
 

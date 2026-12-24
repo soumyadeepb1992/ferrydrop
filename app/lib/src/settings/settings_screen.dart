@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'device_name_provider.dart';
 import 'theme_mode_provider.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -11,6 +12,8 @@ class SettingsScreen extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        const _DeviceNameTile(),
+        const SizedBox(height: 24),
         Text('Theme', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 12),
         Align(
@@ -41,4 +44,78 @@ class SettingsScreen extends ConsumerWidget {
       ],
     );
   }
+}
+
+class _DeviceNameTile extends ConsumerWidget {
+  const _DeviceNameTile();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final name = ref.watch(deviceNameProvider).value;
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: const Text('Device name'),
+      subtitle: Text(
+        name == null
+            ? ''
+            : '$name\nOther people see this name. It is stored only here.',
+      ),
+      trailing: const Icon(Icons.edit_outlined),
+      onTap: name == null
+          ? null
+          : () => showDialog<void>(
+              context: context,
+              builder: (_) => _DeviceNameDialog(name),
+            ),
+    );
+  }
+}
+
+class _DeviceNameDialog extends ConsumerStatefulWidget {
+  const _DeviceNameDialog(this.name);
+
+  final String name;
+
+  @override
+  ConsumerState<_DeviceNameDialog> createState() => _DeviceNameDialogState();
+}
+
+class _DeviceNameDialogState extends ConsumerState<_DeviceNameDialog> {
+  late final _controller = TextEditingController(text: widget.name);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    ref.read(deviceNameProvider.notifier).rename(_controller.text);
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
+    title: const Text('Device name'),
+    content: TextField(
+      controller: _controller,
+      autofocus: true,
+      maxLength: 40,
+      textCapitalization: TextCapitalization.words,
+      decoration: const InputDecoration(
+        hintText: 'My phone',
+        helperText: 'Leave empty to use the name from the system.',
+        helperMaxLines: 2,
+      ),
+      onSubmitted: (_) => _save(),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(onPressed: _save, child: const Text('Save')),
+    ],
+  );
 }

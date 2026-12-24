@@ -8,8 +8,9 @@ class HistoryScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => const EmptyState(
     icon: Icons.history,
-    title: 'No transfers yet',
+    title: 'History is not ready yet',
     message:
-        'Files you send and receive will be listed here, on this device only.',
+        'A later version will list the files you send and receive, on this '
+        'device only.',
   );
 }

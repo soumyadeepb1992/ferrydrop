@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'paired_device.dart';
 import 'transfer_plan.dart';
 
 /// Asks the user whether to pair with a device.
@@ -23,12 +22,13 @@ class PairingRequest {
 /// Asks the user whether to accept some files.
 class IncomingOffer {
   IncomingOffer({
-    required this.sender,
+    required this.senderName,
     required this.plan,
     required this.withdrawn,
   });
 
-  final PairedDevice sender;
+  /// The name that the sender gave itself.
+  final String senderName;
   final TransferPlan plan;
 
   /// Completes when the question should disappear from the screen.

@@ -4,14 +4,14 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import 'file_names.dart';
-import 'paired_device.dart';
 import 'protocol.dart';
 import 'sha256_builder.dart';
 import 'transfer_plan.dart';
 
 /// A transfer that the user accepted and that is now arriving.
 abstract interface class IncomingTransfer {
-  PairedDevice get sender;
+  /// The name that the sender gave itself.
+  String get senderName;
   TransferPlan get plan;
 
   int get receivedBytes;
@@ -35,7 +35,8 @@ abstract interface class IncomingTransfer {
 /// damaged or half-received file is never mistaken for a good one.
 class IncomingTransferWriter implements IncomingTransfer {
   IncomingTransferWriter({
-    required this.sender,
+    required this.senderId,
+    required this.senderName,
     required this.plan,
     required this._destination,
     required this._partial,
@@ -48,8 +49,10 @@ class IncomingTransferWriter implements IncomingTransfer {
     _done.future.ignore();
   }
 
+  /// Tells senders apart. Only this one may continue the transfer.
+  final String senderId;
   @override
-  final PairedDevice sender;
+  final String senderName;
   @override
   final TransferPlan plan;
 
@@ -171,15 +174,19 @@ class IncomingTransferWriter implements IncomingTransfer {
     );
     await folder.create(recursive: true);
 
+    // Android hides files that belong to other apps, so a name can look free
+    // and still be taken.
+    final taken = <String>{};
     while (true) {
       final name = availableFileName(
         file.offer.name,
         (name) =>
+            taken.contains(name) ||
             FileSystemEntity.typeSync(
-              p.join(folder.path, name),
-              followLinks: false,
-            ) !=
-            FileSystemEntityType.notFound,
+                  p.join(folder.path, name),
+                  followLinks: false,
+                ) !=
+                FileSystemEntityType.notFound,
       );
       final target = File(p.join(folder.path, name));
       try {
@@ -187,6 +194,7 @@ class IncomingTransferWriter implements IncomingTransfer {
         // program created since the check above.
         await target.create(exclusive: true);
       } on PathExistsException {
+        taken.add(name);
         continue;
       }
       try {

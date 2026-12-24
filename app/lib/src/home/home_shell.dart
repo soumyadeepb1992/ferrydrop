@@ -1,9 +1,11 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../history/history_screen.dart';
 import '../receive/receive_screen.dart';
 import '../send/send_screen.dart';
 import '../settings/settings_screen.dart';
+import '../sharing/offer_dialog.dart';
 
 typedef _Destination = ({
   String label,
@@ -41,14 +43,14 @@ const List<_Destination> _destinations = [
 
 /// Shows the four main screens, with a bottom bar on phones and a side rail
 /// on wider windows.
-class HomeShell extends StatefulWidget {
+class HomeShell extends ConsumerStatefulWidget {
   const HomeShell({super.key});
 
   @override
-  State<HomeShell> createState() => _HomeShellState();
+  ConsumerState<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends ConsumerState<HomeShell> {
   static const _railBreakpoint = 600.0;
 
   int _selected = 0;
@@ -57,6 +59,17 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
+    // Here rather than on one screen, so that the question appears whichever
+    // screen is open.
+    ref.listen(pendingOfferProvider, (_, offer) {
+      if (offer == null) return;
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) =>
+            PopScope(canPop: false, child: OfferDialog(offer: offer)),
+      );
+    });
     final isWide = MediaQuery.sizeOf(context).width >= _railBreakpoint;
     final screen = SafeArea(child: _destinations[_selected].screen);
 

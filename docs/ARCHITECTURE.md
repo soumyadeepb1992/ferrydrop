@@ -1,7 +1,7 @@
 # Architecture
 
-This is the design for milestones 2 to 8. The app shell and the transfer engine
-exist so far. The app does not use the engine yet.
+This is the design for milestones 2 to 8. The transfer engine and browser mode
+exist so far. The app does not offer app-to-app transfers yet.
 
 ## Parts
 
@@ -107,8 +107,9 @@ Checksums and encryption run on one processor core. The 4 GB test
 reaches about 20 MB per second, with one core doing the work of both devices. If real phones turn out slower than their
 Wi-Fi, moving checksums to a second core is the first thing to try.
 
-The app must run the engine in a background isolate, or large transfers would
-make its screens stutter.
+The engine runs in the same isolate as the screens. Its work comes in small
+pieces, so screens should stay smooth, but if they stutter on real phones the
+engine must move to a background isolate.
 
 ### Requests
 
@@ -134,9 +135,29 @@ invisible characters that disguise a file's extension.
 
 ## Browser mode
 
-The app serves a web page to a device that does not have FerryDrop. It is off by
-default, uses a link that works once and expires, and still asks before
-accepting files.
+The app serves a web page to a device that does not have FerryDrop. It runs only
+while the user is sharing, and still asks before accepting files.
+
+- **Connecting:** the QR code holds the address and a random secret, which works
+  once and ends after ten minutes. A laptop that cannot scan uses the address and
+  a six-digit code instead. Five wrong tries end the code.
+- **Mistyped addresses:** a browser that connects without encryption, because
+  "https://" was left out, is sent to the encrypted page. Nothing else is served
+  without encryption.
+- **Staying connected:** the browser then has a cookie that scripts cannot read
+  and other websites cannot use. One browser is connected at a time.
+- **Sending to the app:** the page sends each file in 8 MB pieces with a SHA-256
+  checksum. The app treats them like files from another app, with the same
+  questions, checks and resuming.
+- **Getting files from the app:** the browser's own download manager is used, so
+  size is not limited and interrupted downloads can continue. The page cannot
+  check these with SHA-256, so they rely on the encryption to detect damage.
+- **Staying awake:** while files move in either direction, the page asks the
+  browser to keep the screen on. Browsers allow this only while the page is
+  visible, and closing a laptop's lid still puts it to sleep. After waking, the
+  page continues where it stopped, and interrupted downloads can be resumed.
+- **The certificate:** a new one is made for each session and lists the device's
+  addresses. The app shows its fingerprint under "Security details".
 
 Browsers trust only certificates issued by known authorities, and those are not
 issued for addresses such as `192.168.1.20`. That left three options:
@@ -154,11 +175,14 @@ most likely threat on shared Wi-Fi and has no size limit. If the owner's laptop
 blocks it, B can be added as an explicit choice, with a warning to use it only on
 a private hotspot.
 
+Firewalls and guest Wi-Fi can still block the page. Then a phone hotspot is the
+best alternative.
+
 ## Platform notes
 
 | Platform | Notes |
 | --- | --- |
-| Android | Long transfers use a [`connectedDevice` foreground service](https://developer.android.com/develop/background-work/services/fgs/service-types), whose documented uses include external devices reached over a network. |
+| Android | Picked files are read in place, because copying a large video first would need twice the space. Files are saved in Downloads, which needs a permission only on Android 10 and older. Long transfers use a [`connectedDevice` foreground service](https://developer.android.com/develop/background-work/services/fgs/service-types), whose documented uses include external devices reached over a network. |
 | iPhone | Declares `NSBonjourServices` and `NSLocalNetworkUsageDescription`. The screen stays awake during a transfer. |
 | Windows | The firewall may ask for permission the first time a device receives. |
 | Mac | The sandbox needs the network client, network server and user-selected file entitlements. |
