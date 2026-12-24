@@ -1,0 +1,10 @@
+tags:
+  large:
+    skip: "Slow. Run it with: dart test -P large"
+
+presets:
+  large:
+    include_tags: large
+    tags:
+      large:
+        skip: false

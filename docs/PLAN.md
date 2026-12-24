@@ -11,7 +11,7 @@ Safari, before the iPhone app exists.
 | --- | --- | --- |
 | 1 | Project setup, logo and automatic builds | Install the app on Android and look around |
 | 2 | Transfer engine, tested with two local instances | Nothing new to see. Tests prove that files arrive intact |
-| 3 | Browser mode | Move files between an Android phone and any laptop or iPhone, through a browser |
+| 3 | Browser mode, and an editable device name in Settings | Move files between an Android phone and any laptop or iPhone, through a browser. The other person sees the name you chose, such as "My phone" |
 | 4 | Discovery, pairing, and app-to-app sending | Android to Android, Windows, Mac or Linux, without typing addresses |
 | 5 | iPhone app | iPhone to Android, Windows, Mac or Linux, app to app |
 | 6 | Resume, history and error handling | Continue a transfer after the Wi-Fi drops |

@@ -66,6 +66,8 @@ void main() {
       r'C:\Windows',
       'C:secret',
       '',
+      '.',
+      './',
     ]) {
       test('refuses ${jsonEncode(path)}', () {
         expect(() => safeRelativePath(path), throwsFormatException);

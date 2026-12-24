@@ -1,7 +1,7 @@
 # Architecture
 
-This is the design for milestones 2 to 8. Only the app shell and the file name
-rules exist so far.
+This is the design for milestones 2 to 8. The app shell and the transfer engine
+exist so far. The app does not use the engine yet.
 
 ## Parts
 
@@ -28,10 +28,15 @@ of platforms works without code for that specific pair.
 
 1. **Automatic:** devices announce `_ferrydrop._tcp` with mDNS/Bonjour. The
    announcement holds a display name, port and protocol version. Any device on
-   the network can read it, so the user can change the name.
+   the network can read it.
 2. **QR code:** holds the address, the certificate fingerprint and a one-time
    secret.
 3. **Typed address:** for networks that block discovery.
+
+The user can change the display name in Settings, for example to "My phone". It
+is stored only on the device, and other people see it when they pair or receive
+files. It proves nothing about who is sending, so the app relies on pairing for
+that.
 
 ## Trust
 
@@ -41,21 +46,25 @@ certificate's SHA-256 fingerprint is the device's identity. All app-to-app
 traffic uses TLS.
 
 A self-signed certificate encrypts but does not prove who is on the other end.
-Pairing adds that proof once, and each device then remembers the other's
-fingerprint.
+Pairing adds that proof once. Each device then remembers the other's fingerprint
+and a random key that only the two of them share.
 
 - **With a QR code:** the sender checks the receiver's certificate against the
-  scanned fingerprint. It then proves that it scanned the code by sending an
-  HMAC, keyed with the one-time secret, over both fingerprints.
+  scanned fingerprint, then sends its own fingerprint and the new shared key. It
+  proves that it scanned the code with an HMAC over those values, keyed with the
+  one-time secret.
 - **Without one:** both screens show a six-digit code, and the users confirm that
-  they match. The code is derived from both fingerprints and a random number
-  from each device. The sender commits to its number (by sending its hash) before
-  it sees the receiver's. An attacker in the middle therefore gets one
-  one-in-a-million guess, and cannot search for a matching code.
+  they match. The code is derived from both fingerprints, the shared key and a
+  random number from each device. The sender commits to its values (by sending
+  their hash) before it sees the receiver's number. An attacker in the middle
+  therefore gets one one-in-a-million guess, and cannot search for a matching
+  code.
 
 On later connections the sender accepts only the remembered certificate. The
-receiver sends a random challenge, and the sender signs it together with the
-receiver's fingerprint, so the signature is useless against any other device.
+receiver sends a random challenge, and the sender answers with an HMAC of it,
+keyed with the shared key. The HMAC also covers both fingerprints, so it is
+useless against any other device. This works in both directions, so pairing once
+is enough.
 
 ## Sending files
 
@@ -63,9 +72,13 @@ receiver's fingerprint, so the signature is useless against any other device.
 sequenceDiagram
   participant S as Sender
   participant R as Receiver
-  S->>R: Offer: names, sizes, total
-  R->>R: User accepts, free space checked
-  R->>S: Transfer ID and token
+  S->>R: Prove identity
+  R->>S: Session token
+  S->>R: Offer: transfer ID, names, sizes
+  R->>R: Free space checked, user accepts
+  R->>S: Accepted
+  S->>R: Ask how much of each file has arrived
+  R->>S: Byte counts
   loop Each file
     S->>R: Bytes, starting at an offset
     S->>R: SHA-256 of the whole file
@@ -79,12 +92,39 @@ sequenceDiagram
 - Both sides compute SHA-256 as the bytes pass, so no file is read twice.
 - The receiver writes to a temporary file and renames it only after the checksum
   matches. It never replaces an existing file.
-- To resume, the sender asks how many bytes the receiver has. The receiver
-  re-reads its partial file to rebuild the checksum, and the sender re-reads the
-  same part of the original. If the size or modification date changed, that file
-  restarts.
+- After a lost connection, the sender tries again up to five times, waiting
+  longer each time. It asks how many bytes the receiver has and continues from
+  there. It re-reads the earlier part of its file for the checksum, but does not
+  send it again.
+- If the original changes during a transfer, the transfer stops.
+- Resuming after either app has been closed comes in milestone 6.
 - The receiver enforces the offered sizes, so a sender cannot fill the disk
   after a small offer.
+
+### Speed
+
+Checksums and encryption run on one processor core. The 4 GB test
+reaches about 20 MB per second, with one core doing the work of both devices. If real phones turn out slower than their
+Wi-Fi, moving checksums to a second core is the first thing to try.
+
+The app must run the engine in a background isolate, or large transfers would
+make its screens stutter.
+
+### Requests
+
+All requests use HTTPS and JSON, except file contents. Error answers contain one
+of the codes in `TransferFailure`.
+
+| Request | Purpose |
+| --- | --- |
+| `POST /v1/pair/invite` | Pair after scanning a QR code |
+| `POST /v1/pair/start`, then `POST /v1/pair/reveal` | Pair by comparing codes |
+| `POST /v1/challenge`, then `POST /v1/session` | Prove identity and get a session token |
+| `PUT /v1/transfers/{id}` | Offer files. Answers once the user decides |
+| `GET /v1/transfers/{id}` | Ask how much has arrived |
+| `PUT /v1/transfers/{id}/files/{n}?offset={bytes}` | Send file contents |
+| `POST /v1/transfers/{id}/files/{n}/finish` | Send the checksum and save the file |
+| `DELETE /v1/transfers/{id}` | Cancel |
 
 ## Untrusted input
 

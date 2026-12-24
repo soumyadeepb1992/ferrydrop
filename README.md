@@ -51,4 +51,7 @@ dart format app/lib app/test packages
 flutter analyze
 (cd packages/ferrydrop_engine && dart test)
 (cd app && flutter test)
+
+# Sends a file over 4 GB. Needs 9 GB of free space and a few minutes.
+(cd packages/ferrydrop_engine && dart test -P large)
 ```
