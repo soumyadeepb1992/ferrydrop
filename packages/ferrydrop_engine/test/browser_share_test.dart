@@ -196,6 +196,7 @@ void main() {
       final id = share.files.keys.single;
       expect(list, {
         'name': 'My phone',
+        'isDownloading': false,
         'files': [
           {'id': id, 'name': "Trip/it's छुट्टी.jpg", 'size': 200000},
         ],
@@ -223,6 +224,31 @@ void main() {
       final (_, middle) = await range('10-19');
       expect(middle, content.sublist(10, 20));
       expect((await range('200000-')).$1.statusCode, 416);
+    });
+
+    test('reports a download that is running, until it stops', () async {
+      Future<Object?> isDownloading() async =>
+          ((await browser.json('GET', '/api/files')).$2!
+              as Map<String, Object?>)['isDownloading'];
+
+      final finish = Completer<void>();
+      share.addFiles([
+        SendableFile(
+          path: 'a.bin',
+          size: 2,
+          open: (_) async* {
+            yield [1];
+            await finish.future;
+            yield [2];
+          },
+        ),
+      ]);
+      final path = '/api/files/${share.files.keys.single}';
+      final download = browser.request('GET', path);
+      while (await isDownloading() != true) {}
+      finish.complete();
+      await download;
+      while (await isDownloading() != false) {}
     });
 
     test('sends an empty file', () async {

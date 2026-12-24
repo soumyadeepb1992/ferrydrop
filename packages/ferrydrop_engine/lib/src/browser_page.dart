@@ -100,6 +100,7 @@ progress { width: 100%; height: 12px; accent-color: var(--main); }
       <p id="sendStatus" role="status"></p>
       <progress id="bar" max="1" value="0" aria-label="Sending"></progress>
       <p id="speed"></p>
+      <p>Keep this page open until it finishes.</p>
       <button id="cancel" class="quiet">Cancel</button>
     </div>
   </section>
@@ -231,6 +232,35 @@ Sha256.k = new Int32Array([
   0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
   0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2]);
 
+// Keeping this device awake during a transfer. A sleeping device stops it. This
+// page cannot see its own downloads, so the app reports them.
+
+let stopSending = null;
+let downloading = false;
+let lock = null;
+let isLocking = false;
+
+async function keepAwake() {
+  if (isLocking) return;
+  isLocking = true;
+  const wanted = () => (stopSending || downloading) && !document.hidden;
+  try {
+    if (wanted() && (!lock || lock.released)) {
+      lock = await navigator.wakeLock.request('screen');
+    }
+    if (!wanted() && lock) {
+      await lock.release();
+      lock = null;
+    }
+  } catch {
+    // This browser cannot do it, or refuses to save power.
+  }
+  isLocking = false;
+}
+
+// Browsers let the device sleep again whenever the page is hidden.
+document.addEventListener('visibilitychange', keepAwake);
+
 // Connecting.
 
 async function connect(secret) {
@@ -259,7 +289,9 @@ $('codeForm').addEventListener('submit', (event) => {
 let shown = '';
 
 async function refresh() {
-  const { name, files } = await call('GET', 'files');
+  const { name, files, isDownloading } = await call('GET', 'files');
+  downloading = isDownloading;
+  keepAwake();
   $('connect').hidden = true;
   $('main').hidden = false;
   $('title').textContent = 'Connected to ' + name;
@@ -293,6 +325,8 @@ async function keepRefreshing() {
     try {
       await refresh();
     } catch (error) {
+      downloading = false;
+      keepAwake();
       if (error.message === 'not_paired') {
         $('main').hidden = true;
         $('connect').hidden = false;
@@ -308,7 +342,6 @@ async function keepRefreshing() {
 // most one piece and the browser never holds a whole file.
 
 const pieceSize = 8 * 1024 * 1024;
-let stopSending = null;
 
 async function sendFile(base, index, file, received, signal, onProgress) {
   const checksum = new Sha256();
@@ -363,7 +396,7 @@ async function send(list) {
     (byte) => byte.toString(16).padStart(2, '0')).join('');
   const base = 'transfers/' + id;
   const stop = stopSending = new AbortController();
-  const lock = await navigator.wakeLock?.request('screen').catch(() => null);
+  keepAwake();
   const label = files.length === 1 ? files[0].name : `${files.length} files`;
   $('choose').hidden = true;
   $('sending').hidden = false;
@@ -399,7 +432,7 @@ async function send(list) {
     $('sendStatus').className = 'bad';
   }
   stopSending = null;
-  lock?.release();
+  keepAwake();
   $('sending').hidden = true;
   $('choose').hidden = false;
   $('choose').firstElementChild.textContent = result;

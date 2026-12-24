@@ -33,6 +33,7 @@ Safari, before the iPhone app exists.
 | Office and guest Wi-Fi often blocks devices from reaching each other | Detect it, explain it, and suggest a phone hotspot |
 | A managed laptop may block local web pages or certificate warnings | Try browser mode on the owner's laptop in milestone 3, before building on it |
 | iPhones stop apps in the background | Keep the screen awake and ask the user to keep the app open. Resume afterwards |
+| A sleeping device stops its transfer | The Android app and the browser page stay awake during transfers. The Windows, Mac and Linux apps will do so from milestone 4, and the iPhone app from milestone 5 |
 | Android 17 adds a [local network permission](https://developer.android.com/privacy-and-security/local-network-permission) for apps that target it | We target Android 16, which [Google Play accepts](https://support.google.com/googleplay/android-developer/answer/11926878). Request the permission when we move to 17 |
 | GitHub can compile for iPhone, Mac and Windows but cannot test Wi-Fi between real devices | Each milestone ends with a real-device checklist |
 

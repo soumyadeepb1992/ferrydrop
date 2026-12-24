@@ -73,6 +73,7 @@ class BrowserShare {
   BrowserInvite? _invite;
   Timer? _inviteTimer;
   int _wrongCodes = 0;
+  int _downloads = 0;
   String? _session;
 
   /// How to connect, or null once a browser has, or the invite has ended.
@@ -292,6 +293,8 @@ class BrowserShare {
 
   Json _listFiles() => {
     'name': deviceName,
+    // The page keeps its device awake while this is true.
+    'isDownloading': _downloads > 0,
     'files': [
       for (final MapEntry(key: id, value: file) in _files.entries)
         {'id': id, 'name': file.path, 'size': file.size},
@@ -338,8 +341,13 @@ class BrowserShare {
         'Content-Disposition',
         "attachment; filename*=UTF-8''${name.replaceAll("'", '%27')}",
       );
-    if (end > start) await response.addStream(_read(id, file, start, end));
-    await response.close();
+    _downloads++;
+    try {
+      if (end > start) await response.addStream(_read(id, file, start, end));
+      await response.close();
+    } finally {
+      _downloads--;
+    }
   }
 
   Stream<List<int>> _read(

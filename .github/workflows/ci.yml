@@ -80,8 +80,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: iPhone, os: macos-latest, build: ios --release --no-codesign }
-          - { name: Mac, os: macos-latest, build: macos --release }
           - { name: Windows, os: windows-latest, build: windows --release }
           - { name: Linux, os: ubuntu-latest, build: linux --release }
     steps:
@@ -95,4 +93,24 @@ jobs:
           flutter-version-file: .fvmrc
           cache: true
       - run: flutter build ${{ matrix.build }}
+        working-directory: app
+
+  # One job for both, because GitHub often has few Mac machines free and cancels
+  # jobs that wait more than 15 minutes for one.
+  apple:
+    name: Compile for iPhone and Mac
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          flutter-version-file: .fvmrc
+          cache: true
+      - run: flutter build ios --release --no-codesign
+        working-directory: app
+      - run: flutter build macos --release
+        if: ${{ !cancelled() }}
         working-directory: app

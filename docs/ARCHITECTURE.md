@@ -149,6 +149,10 @@ while the user is sharing, and still asks before accepting files.
 - **Getting files from the app:** the browser's own download manager is used, so
   size is not limited and interrupted downloads can continue. The page cannot
   check these with SHA-256, so they rely on the encryption to detect damage.
+- **Staying awake:** while files move in either direction, the page asks the
+  browser to keep the screen on. Browsers allow this only while the page is
+  visible, and closing a laptop's lid still puts it to sleep. After waking, the
+  page continues where it stopped, and interrupted downloads can be resumed.
 - **The certificate:** a new one is made for each session and lists the device's
   addresses. The app shows its fingerprint under "Security details".
 
