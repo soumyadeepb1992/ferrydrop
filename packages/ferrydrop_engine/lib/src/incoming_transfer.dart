@@ -89,7 +89,7 @@ class IncomingTransferWriter implements IncomingTransfer {
     );
     if (record != null) {
       for (final (index, file) in transfer._files.indexed) {
-        file.saved = await _findMoved(plan, file.offer, phoneStorage);
+        file.saved = _findMoved(plan, file.offer, destination, phoneStorage);
         if (file.saved != null) {
           file.received = file.offer.size;
         } else {
@@ -109,11 +109,12 @@ class IncomingTransferWriter implements IncomingTransfer {
   static Future<int> countEarlierBytes(
     UnfinishedTransfer record,
     TransferPlan plan,
+    Directory destination,
     Directory? phoneStorage,
   ) async {
     var total = 0;
     for (final (index, offer) in plan.files.indexed) {
-      if (await _findMoved(plan, offer, phoneStorage) != null) {
+      if (_findMoved(plan, offer, destination, phoneStorage) != null) {
         total += offer.size;
         continue;
       }
@@ -124,31 +125,46 @@ class IncomingTransferWriter implements IncomingTransfer {
     return total;
   }
 
-  /// The copy of [offer] that an earlier move put in place.
+  /// The copy of [offer] that an earlier move put in one of [places].
   ///
   /// The same place, size and time are enough, as for most backup programs.
   /// Reading a phone full of photos again would take hours. It lets a move be
   /// repeated for new photos only.
-  static Future<File?> _findMoved(
+  static File? _findMoved(
     TransferPlan plan,
     OfferedFile offer,
+    Directory destination,
     Directory? phoneStorage,
-  ) async {
+  ) {
     final modified = offer.modified;
-    if (!plan.isMove ||
-        phoneStorage == null ||
-        modified == null ||
-        !canPutBack(offer)) {
-      return null;
+    if (!plan.isMove || modified == null) return null;
+    for (final place in [
+      if (canPutBack(offer)) ?phoneStorage,
+      // Also has what Android refused in the other place.
+      destination,
+    ]) {
+      final folder = p.joinAll([
+        place.path,
+        ...offer.path.take(offer.path.length - 1),
+      ]);
+      File? found;
+      // It has another name if a different file already had this one.
+      availableFileName(offer.name, (name) {
+        final file = File(p.join(folder, name));
+        final stat = file.statSync();
+        if (stat.type == FileSystemEntityType.notFound) return false;
+        final isSame =
+            stat.type == FileSystemEntityType.file &&
+            stat.size == offer.size &&
+            // Some file systems store only every other second.
+            stat.modified.difference(modified).abs() <
+                const Duration(seconds: 3);
+        if (isSame) found = file;
+        return !isSame;
+      });
+      if (found != null) return found;
     }
-    final file = File(p.joinAll([phoneStorage.path, ...offer.path]));
-    final stat = await file.stat();
-    final isSame =
-        stat.type == FileSystemEntityType.file &&
-        stat.size == offer.size &&
-        // Some file systems store only every other second.
-        stat.modified.difference(modified).abs() < const Duration(seconds: 3);
-    return isSame ? file : null;
+    return null;
   }
 
   static File _part(Directory partial, int index) =>

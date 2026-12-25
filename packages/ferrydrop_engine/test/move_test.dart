@@ -95,6 +95,29 @@ void main() {
     expect(File(p.join(phone.path, 'DCIM/Camera/1.jpg')).lengthSync(), 1);
   });
 
+  test('finds files again that could not go where they belong', () async {
+    // The name is taken in one folder, and the other cannot be created.
+    File(p.join(phone.path, 'DCIM/1.jpg'))
+      ..createSync(recursive: true)
+      ..writeAsBytesSync([1]);
+    File(p.join(phone.path, 'Movies')).writeAsBytesSync([1]);
+    final files = [
+      file('DCIM/1.jpg', photo),
+      file('Movies/film.mp4', film),
+      file('Other/x.jpg', photo),
+    ];
+    for (final resumed in [0, 2 * photo.length + film.length]) {
+      final transfer = move(files);
+      await transfer.done;
+      expect(transfer.resumedBytes, resumed);
+      expect(onPhone(), ['DCIM/1 (1).jpg', 'DCIM/1.jpg', 'Movies']);
+      expect(
+        bob.savedPaths,
+        unorderedEquals(['Movies/film.mp4', 'Other/x.jpg']),
+      );
+    }
+  });
+
   test('goes on without files that cannot be read', () async {
     final transfer = move([
       file('DCIM/1.jpg', photo),

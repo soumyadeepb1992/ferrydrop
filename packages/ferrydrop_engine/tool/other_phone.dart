@@ -61,10 +61,9 @@ Future<void> _beOldPhone(int port, File picture) async {
     stdout.writeln('Move $round is done');
     _check(transfer.skippedFiles == 0, 'nothing was left out');
     if (round == 2) {
-      final fallback = files.last.size;
       _check(
-        transfer.resumedBytes == transfer.totalBytes - fallback,
-        'only new files are copied the second time '
+        transfer.resumedBytes == transfer.totalBytes,
+        'nothing is copied twice '
         '(${transfer.resumedBytes} of ${transfer.totalBytes} bytes kept)',
       );
     }

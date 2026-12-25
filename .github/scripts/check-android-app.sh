@@ -163,12 +163,11 @@ tap Accept
 sleep 5
 tap Accept
 wait "$old_phone"
-"$adb" shell 'cd /sdcard && find DCIM Pictures Documents Download -type f -name "moved*" |
-  sort | xargs stat -c "%n %Y %s"' | tee moved.txt
-diff - <(cut -d' ' -f1,2 moved.txt) <<'EXPECTED'
+"$adb" shell 'cd /sdcard && find DCIM Pictures Documents Download -type f -name "moved*" \
+  -exec stat -c "%n %Y" {} +' | LC_ALL=C sort | tee moved.txt
+diff - moved.txt <<'EXPECTED'
 DCIM/Camera/moved.png 1715938200
 Documents/Bills/moved.pdf 1715938200
-Download/FerryDrop/DCIM/Camera/moved (1).txt 1715938200
 Download/FerryDrop/DCIM/Camera/moved.txt 1715938200
 Pictures/Trip/2024/moved.png 1715938200
 EXPECTED

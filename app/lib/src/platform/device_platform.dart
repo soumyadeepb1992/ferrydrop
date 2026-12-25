@@ -137,6 +137,7 @@ class AndroidPlatform extends DevicePlatform {
           file['uri']! as String,
           file['name']! as String,
           file['size']! as int,
+          file['modified']! as int,
         ),
     ];
   }

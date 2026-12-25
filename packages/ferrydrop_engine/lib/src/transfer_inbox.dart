@@ -251,6 +251,7 @@ class TransferInbox {
         : await IncomingTransferWriter.countEarlierBytes(
             earlier,
             plan,
+            destination,
             phoneStorage,
           );
     await _checkSpace(plan, received, earlier?.folder);

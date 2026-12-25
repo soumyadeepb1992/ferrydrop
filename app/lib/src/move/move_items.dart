@@ -114,6 +114,7 @@ class MoveItemsNotifier extends Notifier<Map<MoveItem, ChosenItem>> {
         SendableFile(
           path: 'Download/${file.path}',
           size: file.size,
+          modified: file.modified,
           open: file.open,
         ),
     ]);
