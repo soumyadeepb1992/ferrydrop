@@ -46,8 +46,8 @@ cannot change after the first upload.
 
 | When | What | Why |
 | --- | --- | --- |
-| Before 8 | A Google Play developer account | To publish on Google Play |
-| Before 8 | A name and trademark check | Only a quick search has been done for "FerryDrop" |
+| Before publishing | A Google Play developer account | To publish on Google Play |
+| Before publishing | A name and trademark check | Only a quick search has been done for "FerryDrop" |
 
 ## Main risks
 

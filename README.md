@@ -110,4 +110,11 @@ flutter analyze
 
 # Sends a file over 4 GB. Needs 9 GB of free space and a few minutes.
 (cd packages/ferrydrop_engine && dart test -P large)
+
+# Makes the pictures for Google Play again, after the screens change.
+(cd app && flutter test tool/store_pictures.dart)
 ```
+
+To publish a release, raise the version in `app/pubspec.yaml`, merge it, and push a
+tag with the same number, such as `v0.8.0`. GitHub then makes the installers and
+publishes them. [Publishing on Google Play](docs/GOOGLE_PLAY.md) is a separate step.
