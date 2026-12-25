@@ -29,7 +29,9 @@ body {
   background: var(--page); color: var(--text);
   font: 16px/1.5 system-ui, sans-serif;
 }
-h1 { font-size: 24px; margin: 0 0 16px; overflow-wrap: anywhere; }
+header { display: flex; gap: 12px; align-items: center; margin: 0 0 16px; }
+header svg { flex: none; }
+h1 { font-size: 24px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
 h2 { font-size: 18px; margin: 0 0 4px; }
 p { margin: 0 0 12px; color: var(--quiet); }
 section {
@@ -69,7 +71,19 @@ progress { width: 100%; height: 12px; accent-color: var(--main); }
 </style>
 </head>
 <body>
-<h1 id="title">FerryDrop</h1>
+<header>
+  <!-- The same shapes as app/assets/logo/ferrydrop.svg. -->
+  <svg width="40" height="40" viewBox="0 0 1024 1024" aria-hidden="true">
+    <defs><linearGradient id="logoColor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0893A8"/><stop offset="1" stop-color="#004F63"/></linearGradient></defs>
+    <rect width="1024" height="1024" rx="230" fill="url(#logoColor)"/>
+    <g transform="translate(512 512) scale(0.92) translate(-512 -545)">
+      <path d="M462 214H562V392H652L512 552L372 392H462Z" fill="#fff" stroke="#fff" stroke-width="32" stroke-linejoin="round"/>
+      <path d="M224 612H800L722 752Q706 780 674 780H350Q318 780 302 752Z" fill="#fff" stroke="#fff" stroke-width="24" stroke-linejoin="round"/>
+      <path d="M232 866q70 -56 140 0t140 0t140 0t140 0" fill="none" stroke="#FFC247" stroke-width="44" stroke-linecap="round"/>
+    </g>
+  </svg>
+  <h1 id="title">FerryDrop</h1>
+</header>
 <noscript><p>Turn on JavaScript to use FerryDrop.</p></noscript>
 
 <section id="connect" hidden>

@@ -5,6 +5,7 @@ import '../browser_share.dart';
 import '../device_identity.dart';
 import '../incoming_transfer.dart';
 import '../paired_device.dart';
+import '../pairing.dart';
 import '../receiver.dart';
 import '../receiver_requests.dart';
 import '../sendable_file.dart';
@@ -259,6 +260,16 @@ class BackgroundReceiver {
   static Future<void> _rename(Worker worker, int id, String name) =>
       worker.run(() => _receivers[id]?.deviceName = name);
 
+  /// See [Receiver.createInvite]. Fails if the receiver has stopped.
+  Future<PairingInvite> createInvite(List<String> hosts) =>
+      _createInvite(_worker, _id, hosts);
+
+  static Future<PairingInvite> _createInvite(
+    Worker worker,
+    int id,
+    List<String> hosts,
+  ) => worker.run(() => _receivers[id]!.createInvite(hosts: hosts));
+
   Future<void> stop() async {
     await _stop(_worker, _id);
     _close();
@@ -359,6 +370,9 @@ class BackgroundSender {
     (sender) =>
         sender.sendText(host: host, port: port, device: device, text: text),
   );
+
+  Future<PairedDevice> pairWithInvite(PairingInvite invite) =>
+      _run(_worker, _settings, (sender) => sender.pairWithInvite(invite));
 
   Future<BackgroundPairingAttempt> pair(String host, int port) async {
     final (id, code) = await _pair(_worker, _settings, host, port);

@@ -1,4 +1,4 @@
-package io.github.soumyadeepb1992.ferrydrop
+package app.ferrydrop.transfer
 
 import android.Manifest
 import android.app.Activity
@@ -10,6 +10,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
+import com.google.zxing.client.android.Intents
+import com.journeyapps.barcodescanner.ScanIntentResult
+import com.journeyapps.barcodescanner.ScanOptions
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
@@ -19,6 +22,7 @@ import kotlin.concurrent.thread
 
 class MainActivity : FlutterActivity() {
     private var pickResult: MethodChannel.Result? = null
+    private var scanResult: MethodChannel.Result? = null
     private var folderResult: MethodChannel.Result? = null
     private lateinit var files: ContentFiles
 
@@ -46,6 +50,7 @@ class MainActivity : FlutterActivity() {
     private fun onPlatformCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "pickFiles" -> pickFiles(result)
+            "scanQrCode" -> scanQrCode(result)
             "deviceName" -> result.success(
                 Settings.Global.getString(contentResolver, "device_name") ?: Build.MODEL,
             )
@@ -87,8 +92,42 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /** Reads the code on this phone. No picture leaves it. */
+    private fun scanQrCode(result: MethodChannel.Result) {
+        if (scanResult != null) {
+            result.error("busy", "The camera is already open", null)
+            return
+        }
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) {
+            result.error("unavailable", "There is no camera", null)
+            return
+        }
+        // The scanner asks for permission to use the camera.
+        val intent = ScanOptions()
+            .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            .setPrompt(getString(R.string.scan_hint))
+            .setBeepEnabled(false)
+            .setOrientationLocked(false)
+            .addExtra(Intents.Scan.SHOW_MISSING_CAMERA_PERMISSION_DIALOG, false)
+            .createScanIntent(this)
+        scanResult = result
+        @Suppress("DEPRECATION")
+        startActivityForResult(intent, SCAN_QR_CODE)
+    }
+
+    private fun onScanned(resultCode: Int, data: Intent?) {
+        val result = scanResult ?: return
+        scanResult = null
+        if (data?.getBooleanExtra(Intents.Scan.MISSING_CAMERA_PERMISSION, false) == true) {
+            result.error("denied", "Permission to use the camera was denied", null)
+        } else {
+            result.success(ScanIntentResult.parseActivityResult(resultCode, data).contents)
+        }
+    }
+
     @Deprecated("FlutterActivity does not support the newer activity result API")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == SCAN_QR_CODE) return onScanned(resultCode, data)
         if (requestCode != PICK_FILES) {
             @Suppress("DEPRECATION")
             super.onActivityResult(requestCode, resultCode, data)
@@ -162,5 +201,6 @@ class MainActivity : FlutterActivity() {
         const val PICK_FILES = 1
         const val SAVE_FILES = 2
         const val SHOW_NOTIFICATION = 3
+        const val SCAN_QR_CODE = 4
     }
 }

@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:ferrydrop/src/app.dart';
 import 'package:ferrydrop/src/nearby/app_receiver.dart';
+import 'package:ferrydrop/src/nearby/connect_dialog.dart';
 import 'package:ferrydrop/src/nearby/discovery.dart';
 import 'package:ferrydrop/src/platform/device_platform.dart';
 import 'package:ferrydrop/src/platform/secret_store.dart';
@@ -34,6 +35,9 @@ class FakePlatform extends DevicePlatform {
   final Directory? folder;
   List<SendableFile> picked = [];
   bool isAwake = false;
+
+  /// What the camera sees, or the exception that scanning throws.
+  Object? scanned;
   final inGallery = <String>[];
 
   @override
@@ -41,6 +45,15 @@ class FakePlatform extends DevicePlatform {
 
   @override
   Future<List<SendableFile>> pickFiles() async => picked;
+
+  @override
+  bool get canScan => true;
+
+  @override
+  Future<String?> scanQrCode() async => switch (scanned) {
+    final Exception problem => throw problem,
+    final text => text as String?,
+  };
 
   @override
   Future<Directory> receivedFilesFolder() async =>
@@ -87,6 +100,9 @@ class FakeDiscovery implements Discovery {
   }
 }
 
+final exampleInvite =
+    'ferrydrop://pair?h=192.168.1.20&p=47653&f=${'ab' * 32}&s=${'cd' * 32}';
+
 class FakeReceiver extends AppReceiverNotifier {
   FakeReceiver(this.initial);
 
@@ -99,6 +115,9 @@ class FakeReceiver extends AppReceiverNotifier {
   Future<void> setVisible(bool isVisible) async => state = isVisible
       ? const ReceiverOn(addresses: ['192.168.1.20'], port: 47653)
       : const ReceiverOff();
+
+  @override
+  Future<String?> createInvite() async => exampleInvite;
 }
 
 class FakeTransfers extends TransfersNotifier {
@@ -137,6 +156,8 @@ Future<void> pumpApp(
   Size size = phone,
   BrowserSession session = const SessionOff(),
   FakeSession? notifier,
+  FakePlatform? platform,
+  BackgroundSender? sender,
   List<Transfer> transfers = const [],
   List<NearbyDevice> devices = const [],
   ReceiverStatus receiver = const ReceiverOn(
@@ -156,8 +177,9 @@ Future<void> pumpApp(
       key: UniqueKey(),
       overrides: [
         preferencesProvider.overrideWithValue(preferences),
-        devicePlatformProvider.overrideWithValue(FakePlatform()),
+        devicePlatformProvider.overrideWithValue(platform ?? FakePlatform()),
         secretStoreProvider.overrideWithValue(testSecrets()),
+        if (sender != null) senderProvider.overrideWith((ref) => sender),
         discoveryProvider.overrideWithValue(FakeDiscovery(devices)),
         appReceiverProvider.overrideWith(() => FakeReceiver(receiver)),
         transfersProvider.overrideWith(() => FakeTransfers(transfers)),

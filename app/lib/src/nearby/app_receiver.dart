@@ -162,6 +162,11 @@ class AppReceiverNotifier extends Notifier<ReceiverStatus> {
     if (ref.mounted) state = const ReceiverOff();
   }
 
+  /// Creates the text of a QR code that pairs another device with this one. Null
+  /// if this device is not receiving.
+  Future<String?> createInvite() async =>
+      (await _receiver?.createInvite(_addresses))?.toString();
+
   Future<List<String>> _findAddresses() async => [
     for (final address in await ref.read(localAddressesProvider)())
       address.address,

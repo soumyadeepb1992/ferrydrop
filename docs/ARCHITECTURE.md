@@ -1,8 +1,8 @@
 # Architecture
 
 This is the design for milestones 2 to 8. The transfer engine, browser mode and
-app-to-app transfers exist so far. The app pairs by comparing codes. The engine
-also supports QR codes, but the app cannot scan them yet.
+app-to-app transfers exist so far. Devices pair by comparing codes, or with a QR
+code that an Android phone scans.
 
 ## Parts
 
@@ -32,8 +32,10 @@ of platforms works without code for that specific pair.
    name, IPv4 addresses, port, protocol version and the start of the certificate
    fingerprint. Any device on the network can read it, and any device can fake
    it, so it only says where to look.
-2. **QR code:** holds the address, the certificate fingerprint and a one-time
-   secret.
+2. **QR code:** holds the addresses, the certificate fingerprint and a one-time
+   secret that expires after five minutes. The scanner accepts only IPv4
+   addresses, so that a code cannot lead to a website. Pictures from the camera
+   stay on the phone.
 3. **Typed address:** for networks that block discovery.
 
 The user can change the display name in Settings, for example to "My phone". It
@@ -199,7 +201,7 @@ best alternative.
 | Platform | Notes |
 | --- | --- |
 | Android | Picked files are read in place, because copying a large video first would need twice the space. Files are saved in Downloads, which needs a permission only on Android 10 and older. Long transfers use a [`connectedDevice` foreground service](https://developer.android.com/develop/background-work/services/fgs/service-types), whose documented uses include external devices reached over a network. |
-| iPhone | Declares `NSBonjourServices` and `NSLocalNetworkUsageDescription`. The screen stays awake during a transfer. |
+| iPhone | On hold. Declares `NSBonjourServices` and `NSLocalNetworkUsageDescription`. The screen stays awake during a transfer. |
 | Windows | The firewall may ask for permission the first time a device receives. |
 | Mac | The sandbox needs the network client, network server, Downloads and user-selected file entitlements. Unsigned test builds must use the older login keychain. |
 | Linux | Needs Avahi to find devices, and a keyring for the private key. |

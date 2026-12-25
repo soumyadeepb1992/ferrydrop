@@ -7,8 +7,9 @@ hotspot. No cloud server, account, ads or tracking.
 
 **Status: early development.** The Android, Windows, Mac and Linux apps can send
 files, texts and links to each other. They can also exchange them with any phone
-or laptop through its browser. The iPhone app comes next. The [plan](docs/PLAN.md) lists what comes later, and the
-[architecture](docs/ARCHITECTURE.md) explains how it works.
+or laptop through its browser. An iPhone app is on
+hold, so iPhones and iPads use their browser. The [plan](docs/PLAN.md) lists what
+comes later, and the [architecture](docs/ARCHITECTURE.md) explains how it works.
 
 ## Which devices it will connect
 
@@ -17,7 +18,7 @@ Every device can both send and receive, so any two of these will work together:
 | Device | With the FerryDrop app | In a browser, with nothing installed |
 | --- | --- | --- |
 | Android phone or tablet | Yes | Yes |
-| iPhone or iPad | Yes | Yes |
+| iPhone or iPad | On hold | Yes |
 | Windows laptop | Yes | Yes |
 | Mac | Yes | Yes |
 | Linux laptop | Yes | Yes |
@@ -35,15 +36,16 @@ Nothing needs installing on your computer. GitHub builds the app.
 4. If Android asks, allow your browser to install apps.
 5. Open FerryDrop on both devices, on the same Wi-Fi or hotspot. On one, open
    **Send** and tap the other. The first time, check that both show the same six
-   digits.
+   digits. Or choose **Show a QR code** under **Receive** on one, and **Scan a QR
+   code** under **Send** on the other, which must be a phone.
 6. If the other device does not have FerryDrop, use its browser instead, and
    follow the steps on the screen.
 
 Received files are in Downloads, in the FerryDrop folder.
 
 New versions install over the old one and keep your settings and paired devices.
-Only versions made before the permanent signing key, in December 2026, must be
-uninstalled first.
+Versions before 0.5.0 had another app ID, so Android installs this one next to
+them. Uninstall the old one. Its settings and paired devices do not carry over.
 
 Google is introducing checks on apps from unregistered developers, so some
 phones may show

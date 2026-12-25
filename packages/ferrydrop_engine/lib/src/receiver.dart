@@ -126,7 +126,7 @@ class Receiver {
     final secret = newSecret();
     _invite = (secret: secret, expires: DateTime.now().add(lifetime));
     return PairingInvite(
-      hosts: addresses,
+      hosts: addresses.take(PairingInvite.maxHosts).toList(),
       port: port,
       fingerprint: identity.fingerprint,
       secret: secret,

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../brand/deepcraft.dart';
 import '../history/history_screen.dart';
 import '../nearby/app_receiver.dart';
 import '../questions/question_dialog.dart';
@@ -93,7 +94,27 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     final screen = SafeArea(child: _destinations[_selected].screen);
 
     return Scaffold(
-      appBar: AppBar(title: Text(_destinations[_selected].label)),
+      appBar: AppBar(
+        title: Row(
+          spacing: 12,
+          children: [
+            Image.asset(
+              'assets/logo/ferrydrop.png',
+              width: 32,
+              height: 32,
+              filterQuality: FilterQuality.medium,
+              excludeFromSemantics: true,
+            ),
+            Flexible(
+              child: Text(
+                _destinations[_selected].label,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+        actions: const [DeepCraftBadge()],
+      ),
       body: isWide
           ? Row(
               children: [

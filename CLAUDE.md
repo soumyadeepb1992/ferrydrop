@@ -4,6 +4,11 @@ Flutter app for sending files directly between nearby devices. Read
 `docs/ARCHITECTURE.md` before changing the protocol, and `docs/PLAN.md` for the
 current milestone.
 
+The owner publishes everything they make under the name **DeepCraft**. Their
+animation plays when the app starts and their logo is in the corner of the main
+screens. Both are in `app/assets/deepcraft`. The splash is made from the owner's
+video, so do not redraw it.
+
 ## Layout
 
 - `packages/ferrydrop_engine`: the transfer engine. Pure Dart. Never import
@@ -29,5 +34,6 @@ current milestone.
 - Stream files. Never hold a whole file in memory.
 - Add a platform permission only in the change that first needs it.
 - Import Material widgets from `package:material_ui/material_ui.dart`.
-- The logo source is `app/assets/logo/ferrydrop.svg`. The platform icons are
-  drawn from the same shapes, so change them together.
+- The logo source is `app/assets/logo/ferrydrop.svg`. The platform icons
+  and the logo in `browser_page.dart` use the same shapes, so change them
+  together.

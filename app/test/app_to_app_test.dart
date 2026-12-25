@@ -175,6 +175,21 @@ void main() {
     );
   });
 
+  test('pairs with a QR code, without a question', () async {
+    final invite = PairingInvite.parse((await ben.receiver.createInvite())!);
+    expect(invite.hosts, ['127.0.0.1']);
+    final sender = await anna.container.read(senderProvider.future);
+    final device = await sender.pairWithInvite(invite);
+    expect(ben.container.read(questionProvider), isNull);
+    expect(ben.container.read(pairedDevicesProvider).value, hasLength(1));
+    expect(
+      anna.container.read(pairedDevicesProvider).value!.single.fingerprint,
+      device.fingerprint,
+    );
+    await ben.receiver.setVisible(false);
+    expect(await ben.receiver.createInvite(), isNull);
+  });
+
   test('says when the other person declines', () async {
     final (sender, peer, device) = await pair();
     anna.container

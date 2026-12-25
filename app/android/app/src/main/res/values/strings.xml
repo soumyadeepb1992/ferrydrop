@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="scan_hint">On the other device, open Receive and choose Show a QR code.</string>
+</resources>
