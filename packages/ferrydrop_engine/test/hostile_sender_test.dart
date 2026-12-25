@@ -107,7 +107,7 @@ void main() {
     ('a negative size', _one('a', -1)),
     ('a size that is not a whole number', _one('a', 1.5)),
     ('a total that overflows', [..._one('a', 1 << 53), ..._one('b', 1)]),
-    ('too many files', List.filled(10001, _one('a', 0).single)),
+    ('too many files', List.filled(maxFiles + 1, _one('a', 0).single)),
     ('an entry that is not a file', [7]),
   ]) {
     test('cannot offer $reason', () async {

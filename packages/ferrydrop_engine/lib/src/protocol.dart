@@ -76,10 +76,10 @@ const maxSmallMessage = 16 * 1024;
 const maxTextMessage = 256 * 1024;
 
 /// Largest offer. Enough for [maxFiles] files with long names.
-const maxOfferMessage = 8 * 1024 * 1024;
+const maxOfferMessage = 24 * 1024 * 1024;
 
 /// Most files in one transfer.
-const maxFiles = 10000;
+const maxFiles = 50000;
 
 typedef Json = Map<String, Object?>;
 

@@ -20,6 +20,7 @@ final _cancels = Registry<Future<void> Function()>();
 typedef TransferReport = ({
   int bytes,
   int resumedBytes,
+  int skippedFiles,
   bool isAccepted,
   bool isReconnecting,
 
@@ -53,6 +54,7 @@ int reportTransfer({
         (
           bytes: now.bytes,
           resumedBytes: now.resumedBytes,
+          skippedFiles: now.skippedFiles,
           isAccepted: now.isAccepted,
           isReconnecting: now.isReconnecting,
           end: end,
@@ -104,6 +106,7 @@ class _Mirror {
   TransferReport last = (
     bytes: 0,
     resumedBytes: 0,
+    skippedFiles: 0,
     isAccepted: false,
     isReconnecting: false,
     end: null,
@@ -186,6 +189,9 @@ class _MirroredIncoming implements IncomingTransfer {
   Future<List<File>> get done => _mirror._done.future;
 
   @override
+  int get skippedFiles => _mirror.last.skippedFiles;
+
+  @override
   Future<void> cancel() => _mirror.cancel();
 }
 
@@ -223,6 +229,9 @@ class _MirroredOutgoing implements OutgoingTransfer {
 
   @override
   Future<void> get done => _mirror._done.future;
+
+  @override
+  int get skippedFiles => _mirror.last.skippedFiles;
 
   @override
   Future<void> cancel() => _mirror.cancel();
@@ -342,6 +351,7 @@ class RemoteReceivingHost {
       describe: () => (
         bytes: transfer.receivedBytes,
         resumedBytes: transfer.resumedBytes,
+        skippedFiles: transfer.skippedFiles,
         isAccepted: true,
         isReconnecting: false,
         end: null,

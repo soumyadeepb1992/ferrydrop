@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import 'file_names.dart';
+import 'move.dart';
 import 'protocol.dart';
 import 'request_handling.dart';
 import 'sha256_builder.dart';
@@ -36,6 +37,9 @@ abstract interface class IncomingTransfer {
   Future<List<File>> get done;
 
   Future<void> cancel();
+
+  /// How many files of a move the sender could not read.
+  int get skippedFiles;
 }
 
 /// Writes an accepted transfer to disk.
@@ -51,6 +55,7 @@ class IncomingTransferWriter implements IncomingTransfer {
     required this._destination,
     required this._partial,
     required this._record,
+    required this._phoneStorage,
   }) {
     _files = [
       for (final (index, file) in plan.files.indexed)
@@ -69,6 +74,7 @@ class IncomingTransferWriter implements IncomingTransfer {
     required TransferPlan plan,
     required Directory destination,
     required Directory partial,
+    Directory? phoneStorage,
     UnfinishedTransfer? record,
   }) async {
     final transfer = IncomingTransferWriter._(
@@ -79,15 +85,22 @@ class IncomingTransferWriter implements IncomingTransfer {
       destination: destination,
       partial: partial,
       record: record,
+      phoneStorage: phoneStorage,
     );
     if (record != null) {
       for (final (index, file) in transfer._files.indexed) {
-        await file.findEarlierData(record, index);
+        file.saved = await _findMoved(plan, file.offer, phoneStorage);
+        if (file.saved != null) {
+          file.received = file.offer.size;
+        } else {
+          await file.findEarlierData(record, index);
+        }
       }
       await record.accept(id);
       transfer
         ..resumedBytes = transfer.receivedBytes
         .._startReadingBack();
+      await transfer._completeIfDone();
     }
     return transfer;
   }
@@ -96,14 +109,46 @@ class IncomingTransferWriter implements IncomingTransfer {
   static Future<int> countEarlierBytes(
     UnfinishedTransfer record,
     TransferPlan plan,
+    Directory? phoneStorage,
   ) async {
     var total = 0;
     for (final (index, offer) in plan.files.indexed) {
+      if (await _findMoved(plan, offer, phoneStorage) != null) {
+        total += offer.size;
+        continue;
+      }
       final file = _IncomingFile(offer, _part(record.folder, index));
       await file.findEarlierData(record, index);
       total += file.received;
     }
     return total;
+  }
+
+  /// The copy of [offer] that an earlier move put in place.
+  ///
+  /// The same place, size and time are enough, as for most backup programs.
+  /// Reading a phone full of photos again would take hours. It lets a move be
+  /// repeated for new photos only.
+  static Future<File?> _findMoved(
+    TransferPlan plan,
+    OfferedFile offer,
+    Directory? phoneStorage,
+  ) async {
+    final modified = offer.modified;
+    if (!plan.isMove ||
+        phoneStorage == null ||
+        modified == null ||
+        !canPutBack(offer)) {
+      return null;
+    }
+    final file = File(p.joinAll([phoneStorage.path, ...offer.path]));
+    final stat = await file.stat();
+    final isSame =
+        stat.type == FileSystemEntityType.file &&
+        stat.size == offer.size &&
+        // Some file systems store only every other second.
+        stat.modified.difference(modified).abs() < const Duration(seconds: 3);
+    return isSame ? file : null;
   }
 
   static File _part(Directory partial, int index) =>
@@ -122,6 +167,7 @@ class IncomingTransferWriter implements IncomingTransfer {
 
   final Directory _destination;
   final Directory _partial;
+  final Directory? _phoneStorage;
   final UnfinishedTransfer? _record;
   late final List<_IncomingFile> _files;
   final _progress = StreamController<int>.broadcast();
@@ -154,6 +200,9 @@ class IncomingTransferWriter implements IncomingTransfer {
             // Between two files.
             : const Duration(milliseconds: 500));
   }
+
+  @override
+  int get skippedFiles => _files.where((file) => file.isSkipped).length;
 
   bool get isStopped => _failure != null || _done.isCompleted;
 
@@ -209,7 +258,7 @@ class IncomingTransferWriter implements IncomingTransfer {
     if (_isReadingBack) throw const TransferException(TransferFailure.busy);
     return [
       for (final file in _files)
-        {'received': file.received, 'done': file.saved != null},
+        {'received': file.received, 'done': file.isDone},
     ];
   }
 
@@ -217,7 +266,7 @@ class IncomingTransferWriter implements IncomingTransfer {
   Future<void> write(int index, int offset, Stream<List<int>> body) async {
     final file = _file(index);
     _checkActive();
-    if (_isReadingBack || file.saved != null || offset != file.received) {
+    if (_isReadingBack || file.isDone || offset != file.received) {
       throw const TransferException(TransferFailure.outOfStep);
     }
     await _partial.create(recursive: true);
@@ -235,7 +284,7 @@ class IncomingTransferWriter implements IncomingTransfer {
     final file = _file(index);
     _checkActive();
     // The sender repeats the request if it did not hear the first answer.
-    if (file.saved != null) return;
+    if (file.isDone) return;
     if (_isReadingBack || file.isBusy || file.received != file.offer.size) {
       throw const TransferException(TransferFailure.outOfStep);
     }
@@ -262,12 +311,32 @@ class IncomingTransferWriter implements IncomingTransfer {
     } finally {
       file.isBusy = false;
     }
-    if (_files.every((file) => file.saved != null) && !isStopped) {
-      await _deletePartial();
-      if (_done.isCompleted) return;
-      _done.complete([for (final file in _files) file.saved!]);
-      await _progress.close();
+    await _completeIfDone();
+  }
+
+  /// Goes on without a file that the sender could not read.
+  Future<void> skip(int index) async {
+    final file = _file(index);
+    _checkActive();
+    if (!plan.isMove) throw const FormatException('Every file is needed');
+    if (file.isDone) return;
+    // Part of it may still be arriving.
+    await file.interrupt();
+    if (_isReadingBack || file.isBusy) {
+      throw const TransferException(TransferFailure.outOfStep);
     }
+    await file.reset();
+    file.isSkipped = true;
+    if (!_progress.isClosed) _progress.add(receivedBytes);
+    await _completeIfDone();
+  }
+
+  Future<void> _completeIfDone() async {
+    if (isStopped || !_files.every((file) => file.isDone)) return;
+    await _deletePartial();
+    if (_done.isCompleted) return;
+    _done.complete([for (final file in _files) ?file.saved]);
+    await _progress.close();
   }
 
   void _checkActive() {
@@ -285,9 +354,31 @@ class IncomingTransferWriter implements IncomingTransfer {
   Future<File> _moveIntoPlace(_IncomingFile file) async {
     // An empty file arrives without any data, so nothing has created it.
     await file.part.create(recursive: true);
+    if (!plan.isMove) return _moveInto(_destination, file);
+    if (file.offer.modified case final modified?) {
+      try {
+        // Galleries sort by it when a picture does not say when it was taken.
+        await file.part.setLastModified(modified);
+      } on FileSystemException {
+        // Not worth failing for.
+      }
+    }
+    final phoneStorage = _phoneStorage;
+    if (phoneStorage != null && canPutBack(file.offer)) {
+      try {
+        return await _moveInto(phoneStorage, file);
+      } on FileSystemException catch (error) {
+        if (storageFailureOf(error) == TransferFailure.storageFull) rethrow;
+        // Android allows only some kinds of files in some folders.
+      }
+    }
+    return _moveInto(_destination, file);
+  }
+
+  Future<File> _moveInto(Directory place, _IncomingFile file) async {
     final folder = Directory(
       p.joinAll([
-        _destination.path,
+        place.path,
         ...file.offer.path.take(file.offer.path.length - 1),
       ]),
     );
@@ -347,6 +438,10 @@ class _IncomingFile {
   File? saved;
   bool isBusy = false;
 
+  /// Whether the sender could not read it.
+  bool isSkipped = false;
+  bool get isDone => saved != null || isSkipped;
+
   /// Whether some of the data came from an earlier attempt.
   bool isResumed = false;
 
@@ -368,7 +463,7 @@ class _IncomingFile {
     isResumed = received > 0;
   }
 
-  bool get needsReadingBack => isResumed && earlier == null;
+  bool get needsReadingBack => isResumed && earlier == null && !isDone;
 
   /// Brings [checksum] up to date with [part].
   Future<void> readBack(bool Function() isStopped) async {

@@ -8,7 +8,12 @@ class SendableFile {
   ///
   /// [open] gives the content from byte `start` on, and can be called more than
   /// once.
-  SendableFile({required this.path, required this.size, required this.open});
+  SendableFile({
+    required this.path,
+    required this.size,
+    required this.open,
+    this.modified,
+  });
 
   /// Sends [file] under [path], or under its own name.
   static Future<SendableFile> fromFile(File file, {String? path}) async {
@@ -50,5 +55,8 @@ class SendableFile {
   /// The name, after any folder names, separated by "/".
   final String path;
   final int size;
+
+  /// When the file last changed. Only used for a move to a new phone.
+  final DateTime? modified;
   final Stream<List<int>> Function(int start) open;
 }
