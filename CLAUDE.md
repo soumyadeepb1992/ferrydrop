@@ -34,5 +34,6 @@ video, so do not redraw it.
 - Stream files. Never hold a whole file in memory.
 - Add a platform permission only in the change that first needs it.
 - Import Material widgets from `package:material_ui/material_ui.dart`.
-- The logo source is `app/assets/logo/ferrydrop.svg`. The platform icons are
-  drawn from the same shapes, so change them together.
+- The logo source is `app/assets/logo/ferrydrop.svg`. The platform icons
+  and the logo in `browser_page.dart` use the same shapes, so change them
+  together.

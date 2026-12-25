@@ -95,7 +95,24 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(_destinations[_selected].label),
+        title: Row(
+          spacing: 12,
+          children: [
+            Image.asset(
+              'assets/logo/ferrydrop.png',
+              width: 32,
+              height: 32,
+              filterQuality: FilterQuality.medium,
+              excludeFromSemantics: true,
+            ),
+            Flexible(
+              child: Text(
+                _destinations[_selected].label,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
         actions: const [DeepCraftBadge()],
       ),
       body: isWide

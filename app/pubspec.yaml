@@ -1,7 +1,7 @@
 name: ferrydrop
 description: Send files directly between nearby devices, without a cloud server.
 publish_to: none
-version: 0.5.1+1
+version: 0.5.2+1
 
 environment:
   sdk: ^3.14.4
