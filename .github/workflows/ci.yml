@@ -157,13 +157,7 @@ jobs:
           retention-days: 30
       - if: matrix.name == 'Windows'
         shell: pwsh
-        run: .github/scripts/check-windows-installer.ps1 FerryDrop-Windows-Setup.exe windows-screen.png
-      - if: matrix.name == 'Windows'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          path: windows-screen.png
-          archive: false
-          retention-days: 5
+        run: .github/scripts/check-windows-installer.ps1 FerryDrop-Windows-Setup.exe
       # A tar file, because a zip would lose the permission to run the app.
       - if: matrix.name == 'Linux'
         run: tar -czf FerryDrop-Linux.tar.gz --transform 's/^bundle/FerryDrop/' -C app/build/linux/x64/release bundle

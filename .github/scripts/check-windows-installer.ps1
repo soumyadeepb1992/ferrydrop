@@ -1,8 +1,8 @@
 # Installs FerryDrop on Windows twice, as a new version would, starts it, and
-# uninstalls it.
+# uninstalls it. Prints a picture of the screen as base64.
 #
-# Usage: check-windows-installer.ps1 <installer> <file for a picture of the screen>
-param([string]$Installer, [string]$Screen)
+# Usage: check-windows-installer.ps1 <installer>
+param([string]$Installer)
 $ErrorActionPreference = 'Stop'
 $folder = "$env:LOCALAPPDATA\Programs\FerryDrop"
 $shortcut = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\FerryDrop.lnk"
@@ -36,7 +36,11 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $size = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $picture = [System.Drawing.Bitmap]::new($size.Width, $size.Height)
 [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
-$picture.Save($Screen)
+$data = [System.IO.MemoryStream]::new()
+$picture.Save($data, [System.Drawing.Imaging.ImageFormat]::Png)
+'::group::Picture of the screen'
+[Convert]::ToBase64String($data.ToArray())
+'::endgroup::'
 
 Stop-Process $app
 $app.WaitForExit()
