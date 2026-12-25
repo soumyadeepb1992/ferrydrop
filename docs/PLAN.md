@@ -16,7 +16,7 @@ Safari, without an iPhone app.
 | 5 | Pairing by QR code | An Android phone scans a code on the other device, instead of comparing six digits |
 | 6 | Resume, history, opening received files, and error handling | Continue a transfer after the Wi-Fi drops. See past transfers in History. Tap a received file, there or on a finished transfer, to open it in its usual app. On computers, also show it in its folder |
 | 7 | "Move to a new phone" mode | A guided copy of photos, videos, contacts and files from an old Android phone, into the same folders |
-| 8 | Two signed Android files, builds for the other systems, privacy policy and store checklist | Install FerryDrop on your own phone with one file, and publish it on Google Play with the other |
+| 8 | Two signed Android files, a Windows installer, builds for the other systems, privacy policy and store checklist | Install FerryDrop on your own phone with one file, and publish it on Google Play with the other. Install it on a Windows laptop, for one user and without administrator rights. Declare why it reads contacts, as Google Play requires |
 
 ## On hold: the iPhone and iPad app
 
