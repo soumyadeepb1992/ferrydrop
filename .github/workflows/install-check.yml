@@ -22,18 +22,9 @@ jobs:
         run: |
           set +e; set -x
           R=repos/$GITHUB_REPOSITORY/actions/artifacts
-          gh api $R/17774332800/zip > old.apk
-          gh api $R/17780045071/zip > new.apk
-          sha256sum *.apk; ls -l *.apk; file *.apk
-          t=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          for a in old new; do
-            "$t/apksigner" verify -v --print-certs $a.apk 2>/dev/null | grep -E 'Verifi|scheme|digest|key|DN' > $a.sig
-            "$t/aapt2" dump badging $a.apk > $a.badge
-            "$t/aapt2" dump xmltree --file AndroidManifest.xml $a.apk > $a.manifest
-            unzip -v $a.apk | awk '{print $1,$2,$3,$4,$7,$8}' | sort -k6 > $a.zip
-            "$t/zipalign" -c -P 16 4 $a.apk; echo "$a zipalign 16k: $?"
-          done
-          for k in sig badge manifest zip; do echo "=== diff $k"; diff old.$k new.$k; done
+          gh api $R/17785818539/zip > a050.apk
+          gh api $R/17835057677/zip > a051.apk
+          gh api $R/17839460879/zip > a052.apk
           export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p "$ANDROID_AVD_HOME"
           adb=$ANDROID_HOME/platform-tools/adb
           m=$ANDROID_HOME/cmdline-tools/latest/bin
@@ -52,11 +43,20 @@ jobs:
           $adb shell settings put global package_verifier_enable 1
           $adb shell settings put global package_verifier_user_consent 1
           $adb shell dumpsys package | grep -i -A3 'verifier' | head -30
-          for a in old new; do
-            echo "=== $a"; $adb logcat -c
-            $adb push $a.apk /data/local/tmp/$a.apk >/dev/null
-            timeout 150 $adb shell pm install -i com.android.chrome --abi arm64-v8a /data/local/tmp/$a.apk
-            echo "exit $?"
-            $adb logcat -d | grep -iE 'verif|PackageInstaller|PackageManager|Finsky' | grep -i 'verif\|ferry\|fail\|reject' | tail -40
-            $adb uninstall io.github.soumyadeepb1992.ferrydrop
+          p=app.ferrydrop.transfer
+          bad=0
+          for old in a050 a051; do
+            echo "=== $old, then a052"
+            $adb install --abi arm64-v8a $old.apk || bad=1
+            $adb shell pm grant $p android.permission.CAMERA
+            $adb shell dumpsys package $p | grep -E 'userId=|versionCode|firstInstallTime|lastUpdateTime|CAMERA: granted' | tee before.txt
+            sleep 3
+            $adb install -r --abi arm64-v8a a052.apk || bad=1
+            $adb shell dumpsys package $p | grep -E 'userId=|versionCode|firstInstallTime|lastUpdateTime|CAMERA: granted' | tee after.txt
+            for k in userId firstInstallTime CAMERA; do
+              [ "$(grep $k before.txt | head -1)" = "$(grep $k after.txt | head -1)" ] || { echo "CHANGED $k"; bad=1; }
+            done
+            echo "installed copies: $($adb shell pm list packages | grep -c ferrydrop)"
+            $adb uninstall $p
           done
+          exit $bad
