@@ -27,19 +27,28 @@ Future<PairingInvite?> scanInvite(
         : 'The camera does not work. Choose the device from the list instead.';
   } on FormatException {
     problem =
-        'That is not a pairing code. On the other device, open Receive and '
-        'choose Show a QR code.';
+        'That is not a pairing code. Scan the one that FerryDrop shows on the '
+        'other device.';
   }
   messenger.showSnackBar(SnackBar(content: Text(problem)));
   return null;
 }
 
 /// Shows a QR code until another device has scanned it.
-Future<void> showInvite(BuildContext context) =>
-    showDialog<void>(context: context, builder: (_) => const _InviteDialog());
+Future<void> showInvite(
+  BuildContext context, {
+  String instructions =
+      'On the other phone, open Send in FerryDrop and choose Scan a QR code. '
+      'After that, both devices can send to each other.',
+}) => showDialog<void>(
+  context: context,
+  builder: (_) => _InviteDialog(instructions),
+);
 
 class _InviteDialog extends ConsumerStatefulWidget {
-  const _InviteDialog();
+  const _InviteDialog(this.instructions);
+
+  final String instructions;
 
   @override
   ConsumerState<_InviteDialog> createState() => _InviteDialogState();
@@ -106,10 +115,7 @@ class _InviteDialogState extends ConsumerState<_InviteDialog> {
             else
               const AspectRatio(aspectRatio: 1),
             const SizedBox(height: 16),
-            const Text(
-              'On the other phone, open Send in FerryDrop and choose Scan a QR '
-              'code. After that, both devices can send to each other.',
-            ),
+            Text(widget.instructions),
           ],
         ),
       ),

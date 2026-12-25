@@ -15,7 +15,7 @@ typedef SavedFile = ({String path, String sha256, int modified});
 /// The file has one line for each event. Adding a line is quick however many
 /// files there are, and a crash can damage only the last one.
 class UnfinishedTransfer {
-  UnfinishedTransfer._(this.folder, this._destination);
+  UnfinishedTransfer._(this.folder, this._places);
 
   static const _fileName = 'progress.jsonl';
 
@@ -24,11 +24,14 @@ class UnfinishedTransfer {
   static String folderName(String senderId, TransferPlan plan) =>
       '${sha256.convert(utf8.encode(jsonEncode([
         senderId,
+        if (plan.isMove) 'move',
         for (final file in plan.files) [file.path, file.size],
       ])))}';
 
   final Directory folder;
-  final Directory _destination;
+
+  /// The folders where received files can be.
+  final List<Directory> _places;
 
   /// The ID of the transfer that the user last accepted.
   String? id;
@@ -39,9 +42,9 @@ class UnfinishedTransfer {
   /// Reads what is known. Finds nothing if the transfer is new.
   static Future<UnfinishedTransfer> open(
     Directory folder,
-    Directory destination,
+    List<Directory> places,
   ) async {
-    final transfer = UnfinishedTransfer._(folder, destination);
+    final transfer = UnfinishedTransfer._(folder, places);
     try {
       const LineSplitter()
           .convert(await transfer._file.readAsString())
@@ -64,7 +67,7 @@ class UnfinishedTransfer {
               'modified': final int modified,
             }
             // Other programs can write here too.
-            when p.isWithin(_destination.path, path):
+            when _places.any((place) => p.isWithin(place.path, path)):
           saved[index] = (path: path, sha256: sha256, modified: modified);
       }
     } on FormatException {

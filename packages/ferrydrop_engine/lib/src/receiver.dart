@@ -25,6 +25,7 @@ class Receiver {
     required this.onTransfer,
     required this.onText,
     this.freeSpace,
+    this.phoneStorage,
     this.answerTimeout = const Duration(minutes: 2),
     this.idleTimeout = const Duration(minutes: 10),
   });
@@ -53,6 +54,9 @@ class Receiver {
   /// Returns the free bytes at [destination], or null if unknown.
   final Future<int?> Function()? freeSpace;
 
+  /// See [TransferInbox.phoneStorage].
+  final Directory? phoneStorage;
+
   /// How long the user has to answer a question.
   final Duration answerTimeout;
 
@@ -75,6 +79,7 @@ class Receiver {
     answerTimeout: answerTimeout,
     idleTimeout: idleTimeout,
     keepsUnfinished: true,
+    phoneStorage: phoneStorage,
   );
 
   /// The port that senders connect to. Only valid after [start].

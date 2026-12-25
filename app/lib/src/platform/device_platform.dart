@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import '../move/move_items.dart';
 import 'file_opener.dart';
 
 final devicePlatformProvider = Provider<DevicePlatform>(
@@ -66,6 +67,25 @@ class DevicePlatform {
     return Directory('${downloads.path}/FerryDrop').create(recursive: true);
   }
 
+  /// Where the shared folders are, such as DCIM, if this is a phone. The
+  /// [receivedFiles] folder is in one of them.
+  Directory? phoneStorageOf(Directory receivedFiles) => null;
+
+  /// Whether this device can be the old or new phone in a move.
+  bool get canMove => false;
+
+  /// Lets the user choose a folder to move, starting at [folder]. Null if they
+  /// change their mind.
+  ///
+  /// Throws a [PlatformException] with the code `elsewhere` if the folder is not
+  /// stored on this phone.
+  Future<ItemReady?> pickFolder(String folder) =>
+      throw UnsupportedError('Not a phone');
+
+  /// Reads the contacts, after asking for permission. Throws a
+  /// [PlatformException] with the code `denied` if the user refuses.
+  Future<ItemReady> exportContacts() => throw UnsupportedError('Not a phone');
+
   /// Prepares the engine's isolate, where files are read.
   void Function()? get engineSetUp => null;
 
@@ -117,14 +137,26 @@ class AndroidPlatform extends DevicePlatform {
           file['uri']! as String,
           file['name']! as String,
           file['size']! as int,
+          file['modified']! as int,
         ),
     ];
   }
 
   // These two are static because the engine's isolate gets a copy of whatever
   // they refer to.
-  static SendableFile _sendable(String uri, String name, int size) =>
-      SendableFile(path: name, size: size, open: (start) => _read(uri, start));
+  static SendableFile _sendable(
+    String uri,
+    String name,
+    int size, [
+    int? modified,
+  ]) => SendableFile(
+    path: name,
+    size: size,
+    modified: modified == null || modified <= 0
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(modified),
+    open: (start) => _read(uri, start),
+  );
 
   static Stream<List<int>> _read(String uri, int start) async* {
     try {
@@ -144,6 +176,47 @@ class AndroidPlatform extends DevicePlatform {
     } on PlatformException catch (error) {
       throw FileSystemException(error.message ?? 'Could not read the file');
     }
+  }
+
+  @override
+  Directory phoneStorageOf(Directory receivedFiles) =>
+      receivedFiles.parent.parent;
+
+  @override
+  bool get canMove => true;
+
+  @override
+  Future<ItemReady?> pickFolder(String folder) async {
+    final found = await _platform.invokeMapMethod<String, Object?>(
+      'pickFolder',
+      folder,
+    );
+    if (found == null) return null;
+    final files = (found['files']! as List).cast<Map<Object?, Object?>>();
+    return ItemReady([
+      for (final file in files)
+        _sendable(
+          file['uri']! as String,
+          file['path']! as String,
+          file['size']! as int,
+          file['modified']! as int,
+        ),
+    ], folder: found['path']! as String);
+  }
+
+  @override
+  Future<ItemReady> exportContacts() async {
+    final file = await _platform.invokeMapMethod<String, Object?>(
+      'exportContacts',
+    );
+    if (file == null) return ItemReady(const [], contacts: 0);
+    return ItemReady([
+      _sendable(
+        file['uri']! as String,
+        file['path']! as String,
+        file['size']! as int,
+      ),
+    ], contacts: file['count']! as int);
   }
 
   @override

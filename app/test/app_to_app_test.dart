@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:ferrydrop/src/history/history.dart';
+import 'package:ferrydrop/src/move/move_items.dart';
 import 'package:ferrydrop/src/nearby/app_receiver.dart';
 import 'package:ferrydrop/src/nearby/connect_dialog.dart';
 import 'package:ferrydrop/src/nearby/discovery.dart';
@@ -241,6 +242,60 @@ void main() {
     expect(File(path).lengthSync(), bytes.length);
     expect(anna.history.single.paths, isEmpty);
     expect(ben.historyStore.text, contains('big.bin'));
+  });
+
+  test('move files to a new phone', () async {
+    // Before the receiver starts, which reads it once.
+    ben.platform.canMove = true;
+    await ben.receiver.setVisible(false);
+    await ben.receiver.setVisible(true);
+    final (sender, peer, device) = await pair();
+    SendableFile file(String path) => SendableFile(
+      path: path,
+      size: 3,
+      modified: DateTime(2024),
+      open: (start) => Stream.value([1, 2, 3].sublist(start)),
+    );
+    final transfer = await sender.send(
+      host: peer.host,
+      port: peer.port,
+      device: device,
+      files: [
+        ...filesToMove([
+          ItemReady([file('DCIM/Camera/1.jpg')]),
+          ItemReady([file('DCIM/Camera/1.jpg'), file('Notes/a.txt')]),
+          ItemReady([file('Contacts.vcf')], contacts: 2),
+        ]),
+        SendableFile(
+          path: 'DCIM/gone.jpg',
+          size: 1,
+          open: (_) => const Stream.empty(),
+        ),
+      ],
+      isMove: true,
+    );
+    anna.container
+        .read(transfersProvider.notifier)
+        .trackOutgoing(transfer, isMove: true);
+    final question = await ben.question() as OfferQuestion;
+    expect(question.offer.plan.isMove, isTrue);
+    expect(question.offer.plan.files, hasLength(4));
+    ben.answer(question, accept: true);
+    for (final phone in [anna, ben]) {
+      final moved = await phone.until(
+        () => phone.container
+            .read(transfersProvider)
+            .where((t) => !t.isRunning)
+            .firstOrNull,
+      );
+      expect(moved.state, TransferState.done);
+      expect(moved.isMove, isTrue);
+      expect(moved.skippedFiles, 1);
+    }
+    final folder = ben.platform.folder!.path;
+    expect(File('$folder/phone/DCIM/Camera/1.jpg').existsSync(), isTrue);
+    expect(File('$folder/phone/Documents/Notes/a.txt').existsSync(), isTrue);
+    expect(File('$folder/Contacts.vcf').existsSync(), isTrue);
   });
 
   test('pairs with a QR code, without a question', () async {

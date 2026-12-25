@@ -33,7 +33,11 @@ class _QuestionDialog extends ConsumerWidget {
     return switch (question) {
       OfferQuestion(:final offer) => AlertDialog(
         scrollable: true,
-        title: Text('Accept ${formatFileCount(offer.plan.files.length)}?'),
+        title: Text(
+          offer.plan.isMove
+              ? 'Move everything to this phone?'
+              : 'Accept ${formatFileCount(offer.plan.files.length)}?',
+        ),
         content: _OfferDetails(offer),
         actions: [
           TextButton(
@@ -105,6 +109,15 @@ class _OfferDetails extends StatelessWidget {
   Widget build(BuildContext context) {
     final files = offer.plan.files;
     final hidden = files.length - _shownFiles;
+    if (offer.plan.isMove) {
+      return Text(
+        '${offer.senderName} sends ${formatFileCount(files.length)}, '
+        '${formatSize(offer.plan.totalBytes)} in all. They go into the same '
+        'folders as there, and nothing on this phone is replaced.'
+        '${offer.receivedBytes > 0 ? ' ${formatSize(offer.receivedBytes)} is '
+                  'already here and is not copied again.' : ''}',
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The only folder whose files FerryDrop can hand to other apps. -->
+<!-- The only folders whose files FerryDrop can hand to other apps: where it
+     saves received files, and where it puts files moved from an old phone. -->
 <paths>
-    <external-path name="received" path="Download/FerryDrop/"/>
+    <external-path name="downloads" path="Download/"/>
+    <external-path name="dcim" path="DCIM/"/>
+    <external-path name="pictures" path="Pictures/"/>
+    <external-path name="movies" path="Movies/"/>
+    <external-path name="music" path="Music/"/>
+    <external-path name="podcasts" path="Podcasts/"/>
+    <external-path name="audiobooks" path="Audiobooks/"/>
+    <external-path name="recordings" path="Recordings/"/>
+    <external-path name="documents" path="Documents/"/>
 </paths>

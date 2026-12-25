@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:ferrydrop/src/app.dart';
 import 'package:ferrydrop/src/history/history.dart';
+import 'package:ferrydrop/src/move/move_items.dart';
 import 'package:ferrydrop/src/nearby/app_receiver.dart';
 import 'package:ferrydrop/src/nearby/connect_dialog.dart';
 import 'package:ferrydrop/src/nearby/discovery.dart';
@@ -43,6 +44,28 @@ class FakePlatform extends DevicePlatform {
   final inGallery = <String>[];
   final opened = <String>[];
   final shown = <String>[];
+
+  @override
+  bool canMove = false;
+
+  @override
+  Directory? phoneStorageOf(Directory receivedFiles) =>
+      canMove ? Directory('${receivedFiles.path}/phone') : null;
+
+  /// What the user picks, by the folder that is suggested.
+  final folders = <String, ItemReady?>{};
+
+  @override
+  Future<ItemReady?> pickFolder(String folder) async => folders[folder];
+
+  /// The contacts, or the exception that reading them throws.
+  Object contacts = ItemReady(const [], contacts: 0);
+
+  @override
+  Future<ItemReady> exportContacts() async => switch (contacts) {
+    final Exception problem => throw problem,
+    final found => found as ItemReady,
+  };
 
   /// How opening a file goes.
   OpenResult openResult = OpenResult.opened;

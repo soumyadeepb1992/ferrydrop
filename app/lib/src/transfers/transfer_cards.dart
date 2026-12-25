@@ -9,16 +9,24 @@ import 'transfers.dart';
 
 /// Shows the transfers in one direction. Takes no space if there are none.
 class TransferCards extends ConsumerWidget {
-  const TransferCards({required this.isIncoming, super.key});
+  const TransferCards({
+    required this.isIncoming,
+    this.onlyMoves = false,
+    super.key,
+  });
 
   final bool isIncoming;
+
+  /// Whether to leave out everything that is not part of a move to a new phone.
+  final bool onlyMoves;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       for (final transfer in ref.watch(transfersProvider))
-        if (transfer.isIncoming == isIncoming)
+        if (transfer.isIncoming == isIncoming &&
+            (transfer.isMove || !onlyMoves))
           _TransferCard(
             transfer,
             onCancel: () =>
@@ -55,6 +63,7 @@ class _TransferCard extends StatelessWidget {
       TransferState.moving when transfer.isChecking =>
         'Checking the ${formatSize(transfer.movedBytes)} that already arrived',
       TransferState.moving => _progress,
+      TransferState.done when transfer.isMove => _moved,
       TransferState.done when transfer.isIncoming =>
         'Saved in Downloads, under FerryDrop',
       TransferState.done => 'Sent to $name',
@@ -65,6 +74,25 @@ class _TransferCard extends StatelessWidget {
       ),
     };
   }
+
+  String get _moved {
+    final skipped = transfer.skippedFiles;
+    return [
+      if (transfer.isIncoming)
+        'Everything is in the same folders as on ${transfer.deviceName}. '
+            'What Android does not allow there is in Downloads, under '
+            'FerryDrop.'
+      else
+        'Copied to ${transfer.deviceName}. Nothing was deleted from this '
+            'phone.',
+      if (skipped > 0)
+        '${formatFileCount(skipped)} changed or could not be read, and '
+            '${skipped == 1 ? 'was' : 'were'} left out.',
+    ].join(' ');
+  }
+
+  /// A move has too many files to choose from here.
+  bool get _canOpen => transfer.paths.isNotEmpty && !transfer.isMove;
 
   String get _progress {
     final moved = transfer.movedBytes;
@@ -95,7 +123,7 @@ class _TransferCard extends StatelessWidget {
   Widget build(BuildContext context) => Card(
     clipBehavior: Clip.antiAlias,
     child: ListTile(
-      onTap: transfer.paths.isEmpty ? null : () => _open(context),
+      onTap: _canOpen ? () => _open(context) : null,
       leading: Icon(switch (transfer.state) {
         TransferState.waiting => Icons.hourglass_empty,
         TransferState.moving when transfer.isInterrupted => Icons.wifi_off,
@@ -120,7 +148,7 @@ class _TransferCard extends StatelessWidget {
                   '${transfer.title}',
             ),
           ],
-          if (transfer.paths.isNotEmpty || transfer.canSendAgain)
+          if (_canOpen || transfer.canSendAgain)
             Wrap(
               spacing: 8,
               children: [
@@ -130,13 +158,13 @@ class _TransferCard extends StatelessWidget {
                     icon: const Icon(Icons.refresh),
                     label: const Text('Try again'),
                   ),
-                if (transfer.paths.isNotEmpty)
+                if (_canOpen)
                   TextButton.icon(
                     onPressed: () => _open(context),
                     icon: const Icon(Icons.open_in_new),
                     label: const Text('Open'),
                   ),
-                if (transfer.paths.isNotEmpty && platform.canShowInFolder)
+                if (_canOpen && platform.canShowInFolder)
                   TextButton.icon(
                     onPressed: () => showReceivedFile(
                       context,

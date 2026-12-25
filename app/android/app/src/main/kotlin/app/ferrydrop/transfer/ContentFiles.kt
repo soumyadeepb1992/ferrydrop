@@ -4,7 +4,7 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.os.StatFs
-import android.provider.OpenableColumns
+import android.provider.DocumentsContract.Document
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.EOFException
@@ -47,11 +47,17 @@ class ContentFiles(private val resolver: ContentResolver) {
         }
     }
 
-    /** The name and size of a picked file, or null if it has no fixed size. */
+    /** Describes a picked file. Null if it has no fixed size. */
     fun describe(uri: Uri): Map<String, Any>? = try {
         var name: String? = null
-        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-            if (it.moveToFirst()) name = it.getString(0)
+        // Zero if the app that has the file does not know.
+        var modified = 0L
+        val columns = arrayOf(Document.COLUMN_DISPLAY_NAME, Document.COLUMN_LAST_MODIFIED)
+        resolver.query(uri, columns, null, null, null)?.use {
+            if (it.moveToFirst()) {
+                name = it.getString(0)
+                modified = it.getLong(1)
+            }
         }
         // Asks the file itself, because the size that an app reports can be wrong.
         val size = resolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1
@@ -62,6 +68,7 @@ class ContentFiles(private val resolver: ContentResolver) {
                 "uri" to uri.toString(),
                 "name" to (name ?: uri.lastPathSegment ?: "file"),
                 "size" to size,
+                "modified" to modified,
             )
         }
     } catch (error: IOException) {

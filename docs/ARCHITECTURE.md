@@ -163,6 +163,7 @@ of the codes in `TransferFailure`.
 | `GET /v1/transfers/{id}` | Ask how much has arrived |
 | `PUT /v1/transfers/{id}/files/{n}?offset={bytes}` | Send file contents |
 | `POST /v1/transfers/{id}/files/{n}/finish` | Send the checksum and save the file |
+| `POST /v1/transfers/{id}/files/{n}/skip` | Leave out an unreadable file of a move |
 | `DELETE /v1/transfers/{id}` | Cancel |
 
 ## Untrusted input
@@ -179,6 +180,38 @@ sender's. On a computer, FerryDrop opens only pictures, sound, video and
 documents without macros, from a fixed list. Anything else could be a program,
 so it is only shown in its folder. On Android, other apps get read access to
 that one file, and app packages are not opened.
+
+## Moving to a new phone
+
+A move is an ordinary transfer that its offer marks with `"move": true`, plus the
+time each file last changed. The receiver treats it differently in three ways:
+
+- **Folders:** files go back to the folder they had, such as `DCIM/Camera`, with
+  their dates. Only Android's shared folders are allowed, and no hidden names,
+  because a `.nomedia` file would hide a whole album. Anything else, or what
+  Android refuses, goes to the FerryDrop folder. Nothing is ever replaced.
+- **Repeating:** a file that is already in place with the same size and time is
+  not sent again. Unlike everywhere else, this trusts the size and time without
+  a checksum, because reading a whole phone again could take hours.
+- **Unreadable files:** the sender leaves them out with
+  `POST /v1/transfers/{id}/files/{n}/skip`, and both screens show how many.
+
+The old phone does not ask for access to all photos. Google Play
+[restricts that permission](https://support.google.com/googleplay/android-developer/answer/14115180)
+to apps that need it and reviews each one. Instead, the user picks each folder in
+Android's own folder picker. That also keeps the place where a photo was taken,
+which Android removes from photos that an app reads with the permission alone.
+
+Contacts need `READ_CONTACTS`. Google Play
+[allows it](https://support.google.com/googleplay/android-developer/answer/16935362)
+for backup and connecting to another device, after a declaration. They travel as
+one `Contacts.vcf`, and the new phone's contacts app imports it, so FerryDrop
+needs no permission to change contacts. The file stays in Downloads until the
+user deletes it.
+
+Text messages and call history are left out, because Google Play limits those
+permissions to a few kinds of apps. Android does not let apps read each other's
+private data.
 
 ## History
 

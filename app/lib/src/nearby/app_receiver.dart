@@ -135,6 +135,7 @@ class AppReceiverNotifier extends Notifier<ReceiverStatus> {
         onTransfer: ref.read(transfersProvider.notifier).trackIncoming,
         onText: ref.read(receivedTextsProvider.notifier).add,
         freeSpace: freeSpaceOf(platform, folder),
+        phoneStorage: platform.phoneStorageOf(folder),
       );
       if (!ref.mounted) return await receiver.stop();
       _receiver = receiver;

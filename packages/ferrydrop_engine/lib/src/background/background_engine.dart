@@ -42,6 +42,7 @@ class BackgroundEngine {
     required void Function(IncomingTransfer transfer) onTransfer,
     required void Function(String senderName, String text) onText,
     Future<int?> Function()? freeSpace,
+    Directory? phoneStorage,
   }) async {
     final devices = _PairedDevicesHost(pairedDevices);
     final host = ReceivingHost(
@@ -74,6 +75,7 @@ class BackgroundEngine {
           destination: destination,
           preferredPort: preferredPort,
           freeSpace: freeSpace,
+          phoneStorage: phoneStorage,
         ),
         devices.remote,
         host.remote,
@@ -106,6 +108,7 @@ class BackgroundEngine {
       onTransfer: host.onTransfer,
       onText: host.onText,
       freeSpace: settings.freeSpace,
+      phoneStorage: settings.phoneStorage,
     );
     try {
       await receiver.start(port: settings.preferredPort);
@@ -234,6 +237,7 @@ typedef _ReceiverSettings = ({
   Directory destination,
   int preferredPort,
   Future<int?> Function()? freeSpace,
+  Directory? phoneStorage,
 });
 
 typedef _BrowserShareSettings = ({
@@ -401,10 +405,12 @@ class BackgroundSender {
     required PairedDevice device,
     required List<SendableFile> files,
     String? id,
+    bool isMove = false,
   }) async {
     final transferId = id ?? newTransferId();
     final number = await _send(_worker, _settings, _transfers.reports.remote, (
       id: transferId,
+      isMove: isMove,
       host: host,
       port: port,
       device: device,
@@ -419,6 +425,7 @@ class BackgroundSender {
     RemoteFunction<(int, TransferReport), void> reports,
     ({
       String id,
+      bool isMove,
       String host,
       int port,
       PairedDevice device,
@@ -432,6 +439,7 @@ class BackgroundSender {
       device: request.device,
       files: request.files,
       id: request.id,
+      isMove: request.isMove,
     );
     return reportTransfer(
       report: reports,
@@ -439,6 +447,7 @@ class BackgroundSender {
       describe: () => (
         bytes: transfer.sentBytes,
         resumedBytes: transfer.resumedBytes,
+        skippedFiles: transfer.skippedFiles,
         isAccepted: transfer.isAccepted,
         isReconnecting: transfer.isReconnecting,
         end: null,

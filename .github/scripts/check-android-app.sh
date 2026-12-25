@@ -2,7 +2,8 @@
 # Checks that the APK for phones is signed correctly and installs on an emulated
 # Android 11 phone. Then opens the same app built for the emulator's own
 # processor, because the emulator cannot run all of the code for phones. There it
-# opens the QR scanner, receives a file and opens that file.
+# opens the QR scanner, receives a file and opens that file. Then it plays the
+# new phone in a move, and the old one.
 #
 # Usage: check-android-app.sh <APK for phones> <APK for the emulator>
 set -euo pipefail
@@ -78,7 +79,7 @@ tap() {
     [ "$attempt" -gt 8 ] && scroll
     # A label can continue after a line break, written as "&#10;".
     bounds=$(read_screen |
-      grep -oE "content-desc=\"$1[\"&][^>]*bounds=\"[^\"]+\"" |
+      grep -oiE "(content-desc|text)=\"$1[\"&][^>]*bounds=\"[^\"]+\"" |
       grep -oE 'bounds="[^"]+"' | head -1 | grep -oE '[0-9]+' | xargs || true)
     [ -n "$bounds" ] && break
     sleep 1
@@ -141,6 +142,66 @@ if "$adb" shell dumpsys activity activities |
   echo 'FerryDrop is still on the screen.'
   exit 1
 fi
+
+restart_app() {
+  "$adb" shell am force-stop "$package"
+  "$adb" shell am start -W -n "$package/.MainActivity"
+  sleep 10
+}
+
+root=$(dirname "$0")/../..
+picture=$root/app/assets/logo/ferrydrop.png
+dart compile exe "$root/packages/ferrydrop_engine/tool/other_phone.dart" -o other_phone
+
+# Becomes the new phone. Files must go to the folders they had, with their dates.
+restart_app
+"$adb" forward tcp:47653 tcp:47653
+./other_phone old 47653 "$picture" &
+old_phone=$!
+tap 'Codes match'
+tap Accept
+sleep 5
+tap Accept
+wait "$old_phone"
+"$adb" shell 'cd /sdcard && find DCIM Pictures Documents Download -type f -name "moved*" \
+  -exec stat -c "%n %Y" {} +' | LC_ALL=C sort | tee moved.txt
+diff - moved.txt <<'EXPECTED'
+DCIM/Camera/moved.png 1715938200
+Documents/Bills/moved.pdf 1715938200
+Download/FerryDrop/DCIM/Camera/moved.txt 1715938200
+Pictures/Trip/2024/moved.png 1715938200
+EXPECTED
+"$adb" shell content query --uri content://media/external/images/media \
+  --projection relative_path:_display_name | tee gallery.txt
+grep -q 'relative_path=DCIM/Camera/, _display_name=moved.png' gallery.txt
+
+# Becomes the old phone, with a photo and a contact.
+"$adb" push "$picture" '/sdcard/DCIM/Camera/from old phone.png'
+"$adb" shell "rm /sdcard/DCIM/Camera/moved.png
+  touch -d 2023-03-04T05:06:07 '/sdcard/DCIM/Camera/from old phone.png'"
+"$adb" shell content insert --uri content://com.android.contacts/raw_contacts \
+  --bind account_type:n: --bind account_name:n:
+"$adb" shell content insert --uri content://com.android.contacts/data \
+  --bind raw_contact_id:i:1 --bind mimetype:s:vnd.android.cursor.item/name \
+  --bind "'data1:s:Test Person'"
+./other_phone new 47700 "$picture" &
+new_phone=$!
+"$adb" shell pm grant "$package" android.permission.READ_CONTACTS
+restart_app
+tap Start
+tap 'My old phone'
+tap 'Enter an address'
+sleep 2
+# The computer that runs the emulator.
+"$adb" shell input text 10.0.2.2:47700
+tap Connect
+tap 'Codes match'
+tap 'Camera photos and videos'
+tap 'Use this folder'
+tap Allow
+tap Contacts
+tap 'Move 2 files[^"&]*'
+wait "$new_phone"
 "$adb" logcat -d -s flutter:V AndroidRuntime:E DEBUG:F >app.log
 
 "$adb" shell pidof "$package" || { echo 'The app closed itself.'; exit 1; }

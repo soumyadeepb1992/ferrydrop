@@ -217,15 +217,25 @@ class Sender {
   ///
   /// With the [id] of a transfer that lost its connection, it continues where
   /// that one stopped, without asking the other person again.
+  ///
+  /// With [isMove], the files go to the folders they had, and files that cannot
+  /// be read are skipped.
   OutgoingTransfer send({
     required String host,
     required int port,
     required PairedDevice device,
     required List<SendableFile> files,
     String? id,
-  }) =>
-      OutgoingTransfer._(this, host, port, device, files, id ?? newTransferId())
-        .._start();
+    bool isMove = false,
+  }) => OutgoingTransfer._(
+    this,
+    host,
+    port,
+    device,
+    files,
+    id ?? newTransferId(),
+    isMove,
+  ).._start();
 
   /// Sends a text or link to a paired [device].
   Future<void> sendText({
@@ -334,6 +344,7 @@ class OutgoingTransfer {
     this.device,
     this.files,
     this.id,
+    this._isMove,
   ) {
     _done.future.ignore();
   }
@@ -349,6 +360,11 @@ class OutgoingTransfer {
 
   /// Identifies the transfer to the receiver.
   final String id;
+  final bool _isMove;
+  int _skippedFiles = 0;
+
+  /// How many files of a move could not be read.
+  int get skippedFiles => _skippedFiles;
 
   final _progress = StreamController<int>.broadcast();
   final _done = Completer<void>();
@@ -509,8 +525,14 @@ class OutgoingTransfer {
     'transfers/$id',
     json: {
       'files': [
-        for (final file in files) {'path': file.path, 'size': file.size},
+        for (final file in files)
+          {
+            'path': file.path,
+            'size': file.size,
+            if (_isMove) 'modified': ?file.modified?.millisecondsSinceEpoch,
+          },
       ],
+      if (_isMove) 'move': true,
     },
     timeout: Sender._answerTimeout,
   );
@@ -553,6 +575,19 @@ class OutgoingTransfer {
   }
 
   Future<void> _sendFile(int index, int offset) async {
+    final before = _sentBytes;
+    try {
+      await _sendWholeFile(index, offset);
+    } on TransferException catch (error) {
+      if (!_isMove || error.failure != TransferFailure.sourceChanged) rethrow;
+      // Something is always changing on a phone. The rest can still move.
+      await _connection.send('POST', 'transfers/$id/files/$index/skip');
+      _skippedFiles++;
+      _report(before - offset);
+    }
+  }
+
+  Future<void> _sendWholeFile(int index, int offset) async {
     final checksum = Sha256Builder();
     final reader = _FileReader(files[index], offset, checksum, (count) {
       _hasMoved = true;

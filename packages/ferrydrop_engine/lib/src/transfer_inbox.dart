@@ -23,6 +23,7 @@ class TransferInbox {
     required this.answerTimeout,
     required this.idleTimeout,
     this.keepsUnfinished = false,
+    this.phoneStorage,
   });
 
   final Directory destination;
@@ -35,6 +36,10 @@ class TransferInbox {
   /// Whether a transfer that lost its connection can continue later. That needs
   /// a `senderId` that stays the same.
   final bool keepsUnfinished;
+
+  /// The phone's shared storage, for putting moved files back in their folders.
+  /// Null on a computer.
+  final Directory? phoneStorage;
 
   /// How long unfinished transfers are kept.
   static const _keepFor = Duration(days: 7);
@@ -55,7 +60,7 @@ class TransferInbox {
   Future<void> open() async {
     await _clearUnfinished(
       (folder) async =>
-          (await UnfinishedTransfer.open(folder, destination)).id == null ||
+          (await UnfinishedTransfer.open(folder, _places)).id == null ||
           DateTime.now().difference(
                 await UnfinishedTransfer.lastChange(folder),
               ) >
@@ -63,6 +68,8 @@ class TransferInbox {
     );
     _sweeper = Timer.periodic(idleTimeout ~/ 4, (_) => _endIdleTransfers());
   }
+
+  List<Directory> get _places => [destination, ?phoneStorage];
 
   /// Deletes the leftovers for which [shouldDelete] is true.
   Future<void> _clearUnfinished(
@@ -150,6 +157,9 @@ class TransferInbox {
         final message = await readSmallJson(request);
         await transfer.finish(_number(fileIndex), message.field('sha256'));
         return {};
+      case ('POST', ['files', final fileIndex, 'skip']):
+        await transfer.skip(_number(fileIndex));
+        return {};
       default:
         throw const FormatException('Unknown request');
     }
@@ -191,7 +201,10 @@ class TransferInbox {
   ) async {
     fromHex(id, 16);
     final message = await readJson(liveBody(request), limit: maxOfferMessage);
-    final plan = TransferPlan.fromJson(message.field('files'));
+    final plan = TransferPlan.fromJson(
+      message.field('files'),
+      isMove: message['move'] == true,
+    );
 
     // A sender that lost the connection repeats its offer with the same ID.
     final running = _transfers[id];
@@ -235,7 +248,12 @@ class TransferInbox {
     final earlier = await _findEarlier(offer.senderId, plan);
     final received = earlier == null
         ? 0
-        : await IncomingTransferWriter.countEarlierBytes(earlier, plan);
+        : await IncomingTransferWriter.countEarlierBytes(
+            earlier,
+            plan,
+            destination,
+            phoneStorage,
+          );
     await _checkSpace(plan, received, earlier?.folder);
     // The same transfer, which the user has already accepted, continues without
     // asking again. That happens when this app was closed in the meantime.
@@ -302,10 +320,9 @@ class TransferInbox {
         senderName: offer.senderName,
         plan: plan,
         destination: destination,
+        phoneStorage: phoneStorage,
         partial: folder,
-        record: isKept
-            ? await UnfinishedTransfer.open(folder, destination)
-            : null,
+        record: isKept ? await UnfinishedTransfer.open(folder, _places) : null,
       );
       transfer.done.whenComplete(() => _inUse.remove(folder.path)).ignore();
       return transfer;
@@ -330,7 +347,7 @@ class TransferInbox {
       (transfer) =>
           transfer.partial.path == folder.path && transfer.isReceiving,
     );
-    return isTaken ? null : UnfinishedTransfer.open(folder, destination);
+    return isTaken ? null : UnfinishedTransfer.open(folder, _places);
   }
 
   /// Fails unless the rest of [plan] fits. Makes room, if necessary, by

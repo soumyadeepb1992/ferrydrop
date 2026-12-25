@@ -13,6 +13,8 @@
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <!-- Moving to a new phone. Only asked for when the user adds contacts. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS"/>
     <!-- Scanning another device's QR code. Phones without a camera also work. -->
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>

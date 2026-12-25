@@ -25,6 +25,7 @@ class TestReceiver {
 
   static Future<TestReceiver> start({
     Future<int?> Function()? freeSpace,
+    Directory? phoneStorage,
     Duration answerTimeout = const Duration(minutes: 2),
     Duration idleTimeout = const Duration(minutes: 10),
   }) async {
@@ -39,6 +40,7 @@ class TestReceiver {
       onTransfer: test._transfers.add,
       onText: (sender, text) => test.texts.add((sender, text)),
       freeSpace: freeSpace,
+      phoneStorage: phoneStorage,
       answerTimeout: answerTimeout,
       idleTimeout: idleTimeout,
     );
@@ -103,12 +105,14 @@ class TestSender {
     int port,
     List<SendableFile> files, {
     String? id,
+    bool isMove = false,
   }) => sender.send(
     host: '127.0.0.1',
     port: port,
     device: device,
     files: files,
     id: id,
+    isMove: isMove,
   );
 }
 

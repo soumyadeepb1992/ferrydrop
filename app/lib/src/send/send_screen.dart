@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../common/section_card.dart';
+import '../move/move_screen.dart';
 import '../nearby/connect_dialog.dart';
 import '../nearby/discovery.dart';
 import '../nearby/identity.dart';
@@ -36,6 +37,7 @@ class SendScreen extends ConsumerWidget {
             ),
           ],
         ),
+        const MoveCard(),
       ],
     ),
   );
@@ -100,12 +102,7 @@ class _NearbyCard extends ConsumerWidget {
       ref.read(devicePlatformProvider),
     );
     if (invite == null || !context.mounted) return;
-    final target = NearbyDevice(
-      id: NearbyDevice.idOf(invite.fingerprint),
-      name: 'the other device',
-      addresses: invite.hosts,
-      port: invite.port,
-    );
+    final target = NearbyDevice.fromInvite(invite, name: 'the other device');
     await _sendTo(context, ref, target, invite: invite);
   }
 
