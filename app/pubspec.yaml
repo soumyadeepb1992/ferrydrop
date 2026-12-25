@@ -1,7 +1,7 @@
 name: ferrydrop
 description: Send files directly between nearby devices, without a cloud server.
 publish_to: none
-version: 0.5.2+1
+version: 0.6.0+1
 
 environment:
   sdk: ^3.14.4
@@ -12,6 +12,7 @@ dependencies:
   bonsoir: ^7.1.6
   ferrydrop_engine:
     path: ../packages/ferrydrop_engine
+  ffi: ^2.2.0
   file_selector: ^1.1.0
   flutter:
     sdk: flutter

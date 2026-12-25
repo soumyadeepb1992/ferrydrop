@@ -65,14 +65,15 @@ class _NearbyCard extends ConsumerWidget {
       case PeerAction.sendFiles:
         final files = await platform.pickFiles();
         if (files.isEmpty) return;
-        transfers.trackOutgoing(
-          await sender.send(
-            host: host,
-            port: port,
-            device: device,
-            files: files,
-          ),
+        final id = newTransferId();
+        Future<OutgoingTransfer> send() => sender.send(
+          host: host,
+          port: port,
+          device: device,
+          files: files,
+          id: id,
         );
+        transfers.trackOutgoing(await send(), sendAgain: send);
       case PeerAction.sendText:
         if (!context.mounted) return;
         final text = await askForText(context, recipient: device.name);

@@ -10,6 +10,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
+import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
 import com.google.zxing.client.android.Intents
 import com.journeyapps.barcodescanner.ScanIntentResult
 import com.journeyapps.barcodescanner.ScanOptions
@@ -18,6 +20,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMethodCodec
+import java.io.File
 import kotlin.concurrent.thread
 
 class MainActivity : FlutterActivity() {
@@ -69,7 +72,34 @@ class MainActivity : FlutterActivity() {
                 MediaScannerConnection.scanFile(applicationContext, paths, null, null)
                 result.success(null)
             }
+            "openFile" -> result.success(openFile(File(call.arguments<String>()!!)))
             else -> result.notImplemented()
+        }
+    }
+
+    /** Returns the name of an `OpenResult` in the Dart code. */
+    private fun openFile(file: File): String {
+        if (!file.exists()) return "missing"
+        val extension = file.extension.lowercase()
+        // Installing apps that another device sent is not FerryDrop's job.
+        if (extension in APP_FILES) return "notAllowed"
+        val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
+        return try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
+            startActivity(
+                Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, type ?: "*/*")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    // Its own entry among the recent apps, so that coming back
+                    // to FerryDrop is easy.
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            "opened"
+        } catch (error: ActivityNotFoundException) {
+            "noApp"
+        } catch (error: SecurityException) {
+            // The only app for it does not accept files from others.
+            "noApp"
         }
     }
 
@@ -202,5 +232,6 @@ class MainActivity : FlutterActivity() {
         const val SAVE_FILES = 2
         const val SHOW_NOTIFICATION = 3
         const val SCAN_QR_CODE = 4
+        val APP_FILES = setOf("apk", "apks", "apkm", "xapk", "aab")
     }
 }

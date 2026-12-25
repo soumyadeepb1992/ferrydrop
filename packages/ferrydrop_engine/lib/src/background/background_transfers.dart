@@ -32,6 +32,7 @@ typedef IncomingStart = ({
   String transferId,
   String senderName,
   TransferPlan plan,
+  int resumedBytes,
 });
 
 /// In the worker: tells the host about a transfer until it ends.
@@ -108,7 +109,10 @@ class _Mirror {
     end: null,
   );
 
+  bool hasReport = false;
+
   void update(TransferReport report) {
+    hasReport = true;
     last = report;
     _progress.add(report.bytes);
     if (report.end case (:final files, :final failure)) {
@@ -169,10 +173,11 @@ class _MirroredIncoming implements IncomingTransfer {
   TransferPlan get plan => _start.plan;
 
   @override
-  int get receivedBytes => _mirror.last.bytes;
+  int get receivedBytes =>
+      _mirror.hasReport ? _mirror.last.bytes : _start.resumedBytes;
 
   @override
-  int get resumedBytes => _mirror.last.resumedBytes;
+  int get resumedBytes => _start.resumedBytes;
 
   @override
   Stream<int> get progress => _mirror._progress.stream;
@@ -350,6 +355,7 @@ class RemoteReceivingHost {
         transferId: transfer.id,
         senderName: transfer.senderName,
         plan: transfer.plan,
+        resumedBytes: transfer.resumedBytes,
       )),
     );
   }

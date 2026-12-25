@@ -1,5 +1,7 @@
 import 'dart:io';
+import 'dart:math';
 
+import 'package:ferrydrop/src/history/history.dart';
 import 'package:ferrydrop/src/nearby/app_receiver.dart';
 import 'package:ferrydrop/src/nearby/connect_dialog.dart';
 import 'package:ferrydrop/src/nearby/discovery.dart';
@@ -24,7 +26,7 @@ import 'support/app.dart';
 
 /// One copy of the app without its screens.
 class _Device {
-  _Device(this.container, this.platform);
+  _Device(this.container, this.platform, this.historyStore);
 
   static Future<_Device> start(
     FakeDiscovery discovery,
@@ -35,6 +37,7 @@ class _Device {
     final folder = await Directory.systemTemp.createTemp('ferrydrop_app_test');
     addTearDown(() => folder.delete(recursive: true));
     final platform = FakePlatform(folder);
+    final historyStore = InMemoryHistoryStore();
     final container = ProviderContainer(
       overrides: [
         preferencesProvider.overrideWithValue(
@@ -44,6 +47,7 @@ class _Device {
         ),
         devicePlatformProvider.overrideWithValue(platform),
         secretStoreProvider.overrideWithValue(secrets),
+        historyStoreProvider.overrideWithValue(historyStore),
         discoveryProvider.overrideWithValue(discovery),
         localAddressesProvider.overrideWithValue(
           () async => [InternetAddress.loopbackIPv4],
@@ -51,12 +55,13 @@ class _Device {
       ],
     );
     addTearDown(container.dispose);
-    final device = _Device(container, platform);
+    final device = _Device(container, platform, historyStore);
     container
       ..listen(appReceiverProvider, (_, _) {})
       ..listen(nearbyDevicesProvider, (_, _) {})
       ..listen(pairedDevicesProvider, (_, _) {})
       ..listen(transfersProvider, (_, _) {})
+      ..listen(historyProvider, (_, _) {})
       ..listen(receivedTextsProvider, (_, _) {})
       ..listen(questionProvider, (_, _) {});
     return device;
@@ -64,6 +69,10 @@ class _Device {
 
   final ProviderContainer container;
   final FakePlatform platform;
+  final InMemoryHistoryStore historyStore;
+
+  List<HistoryEntry> get history =>
+      container.read(historyProvider).value ?? const [];
 
   AppReceiverNotifier get receiver =>
       container.read(appReceiverProvider.notifier);
@@ -91,6 +100,17 @@ class _Device {
       .read(questionProvider.notifier)
       .answer(question, accept: accept);
 }
+
+SendableFile _slowFile(Uint8List bytes) => SendableFile(
+  path: 'big.bin',
+  size: bytes.length,
+  open: (start) async* {
+    for (var i = start; i < bytes.length; i += 65536) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      yield bytes.sublist(i, min(i + 65536, bytes.length));
+    }
+  },
+);
 
 void main() {
   late FakeDiscovery discovery;
@@ -173,6 +193,54 @@ void main() {
       anna.container.read(receivedTextsProvider).single.text,
       'https://example.com',
     );
+  });
+
+  test('continue after an interruption, and remember the transfer', () async {
+    final (sender, peer, device) = await pair();
+    final bytes = Uint8List(3000000);
+    final id = newTransferId();
+    Future<OutgoingTransfer> send() => sender.send(
+      host: peer.host,
+      port: peer.port,
+      device: device,
+      files: [_slowFile(bytes)],
+      id: id,
+    );
+    anna.container
+        .read(transfersProvider.notifier)
+        .trackOutgoing(await send(), sendAgain: send);
+    ben.answer(await ben.question(), accept: true);
+    Transfer sent() => anna.container.read(transfersProvider).single;
+    Transfer received() => ben.container.read(transfersProvider).single;
+    await anna.until(() => sent().movedBytes > 500000 ? true : null);
+    expect(anna.history.single.state, HistoryState.running);
+
+    // Ben's app closes for a moment. Anna's waits and continues by itself.
+    await ben.receiver.setVisible(false);
+    expect(received().failure, TransferFailure.connectionLost);
+    await ben.until(
+      () => ben.history.single.state == HistoryState.stopped ? true : null,
+    );
+    await anna.until(() => sent().isInterrupted ? true : null);
+    await ben.receiver.setVisible(true);
+    await ben.until(() => received().isRunning ? true : null);
+    expect(ben.container.read(questionProvider), isNull);
+    expect(received().resumedBytes, greaterThan(500000 - 256 * 1024));
+
+    // It is one transfer everywhere, although it was interrupted.
+    await anna.until(
+      () => anna.history.single.state == HistoryState.done ? true : null,
+    );
+    await ben.until(
+      () => ben.history.single.state == HistoryState.done ? true : null,
+    );
+    expect(sent().state, TransferState.done);
+    final path = '${ben.platform.folder!.path}/big.bin';
+    expect(received().paths, [path]);
+    expect(ben.history.single.paths, [path]);
+    expect(File(path).lengthSync(), bytes.length);
+    expect(anna.history.single.paths, isEmpty);
+    expect(ben.historyStore.text, contains('big.bin'));
   });
 
   test('pairs with a QR code, without a question', () async {

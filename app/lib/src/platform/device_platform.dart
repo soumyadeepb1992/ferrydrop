@@ -8,6 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import 'file_opener.dart';
+
 final devicePlatformProvider = Provider<DevicePlatform>(
   (ref) => defaultTargetPlatform == TargetPlatform.android
       ? AndroidPlatform()
@@ -78,6 +80,16 @@ class DevicePlatform {
 
   /// Makes other apps, such as the photo gallery, notice new files.
   Future<void> showInGallery(List<File> files) async {}
+
+  /// Opens a received file in the app that this system uses for its kind.
+  Future<OpenResult> openFile(File file) => const FileOpener().open(file);
+
+  /// Whether [showInFolder] works.
+  bool get canShowInFolder => true;
+
+  /// Shows a received file in the system's file manager.
+  Future<OpenResult> showInFolder(File file) =>
+      const FileOpener().showInFolder(file);
 }
 
 class AndroidPlatform extends DevicePlatform {
@@ -167,6 +179,14 @@ class AndroidPlatform extends DevicePlatform {
     'showInGallery',
     [for (final file in files) file.path],
   );
+
+  @override
+  Future<OpenResult> openFile(File file) async => OpenResult.values.byName(
+    (await _platform.invokeMethod<String>('openFile', file.path))!,
+  );
+
+  @override
+  bool get canShowInFolder => false;
 }
 
 /// For the engine. A function of its own, so that the engine's isolate copies

@@ -112,6 +112,13 @@ class _OfferDetails extends StatelessWidget {
           '${offer.senderName} wants to send '
           '${formatSize(offer.plan.totalBytes)}.',
         ),
+        if (offer.receivedBytes > 0) ...[
+          const SizedBox(height: 4),
+          Text(
+            '${formatSize(offer.receivedBytes)} is already here from an earlier '
+            'attempt, so this continues where it stopped.',
+          ),
+        ],
         const SizedBox(height: 12),
         for (final file in files.take(_shownFiles))
           Text(

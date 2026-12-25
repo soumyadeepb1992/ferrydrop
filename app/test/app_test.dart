@@ -77,7 +77,7 @@ void main() {
     expect(find.byType(NavigationRail), findsNothing);
     for (final (label, content) in [
       ('Receive', 'From another FerryDrop app'),
-      ('History', 'History is not ready yet'),
+      ('History', 'Nothing here yet'),
       ('Settings', 'Theme'),
       ('Send', 'Nearby devices'),
     ]) {

@@ -18,12 +18,39 @@ final senderProvider = FutureProvider<BackgroundSender>(retry: (_, _) => null, (
   ref,
 ) async {
   final engine = await ref.watch(engineProvider.future);
-  return engine.sender(
+  final discovery = ref.watch(discoveryProvider);
+  late final BackgroundSender sender;
+  return sender = engine.sender(
     identity: await ref.watch(identityProvider.future),
     deviceName: await ref.watch(deviceNameProvider.future),
     pairedDevices: ref.watch(pairedDevicesProvider.notifier),
+    locate: (device) => _findAgain(discovery, sender, device),
   );
 });
+
+/// Where a paired [device] is now. A device often gets another address when it
+/// returns to the Wi-Fi.
+Future<PeerAddress?> _findAgain(
+  Discovery discovery,
+  BackgroundSender sender,
+  PairedDevice device,
+) async {
+  try {
+    final devices = await discovery
+        .find()
+        .firstWhere(
+          (devices) => devices.any((d) => d.isOwnedBy(device.fingerprint)),
+        )
+        .timeout(const Duration(seconds: 6));
+    final target = devices.firstWhere((d) => d.isOwnedBy(device.fingerprint));
+    final found = await sender.identify(target.addresses, target.port);
+    if (found.fingerprint != device.fingerprint) return null;
+    return (host: found.host, port: found.port);
+  } on Object {
+    // Not found, or this system cannot search. The old address may still work.
+    return null;
+  }
+}
 
 /// Where a paired device answered.
 typedef Peer = ({String host, int port, PairedDevice device});

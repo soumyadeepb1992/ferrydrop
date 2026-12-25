@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:ferrydrop/src/history/history.dart';
 import 'package:ferrydrop/src/platform/device_platform.dart';
 import 'package:ferrydrop/src/questions/questions.dart';
 import 'package:ferrydrop/src/settings/theme_mode_provider.dart';
@@ -50,6 +51,7 @@ void main() {
           ),
         ),
         devicePlatformProvider.overrideWithValue(platform),
+        historyStoreProvider.overrideWithValue(InMemoryHistoryStore()),
         localAddressesProvider.overrideWithValue(() async => addresses),
       ],
     );
@@ -57,6 +59,7 @@ void main() {
     container
       ..listen(browserSessionProvider, (_, _) {})
       ..listen(questionProvider, (_, _) {})
+      ..listen(historyProvider, (_, _) {})
       ..listen(transfersProvider, (_, _) {});
   });
 
@@ -112,6 +115,8 @@ void main() {
       3,
     ]);
     await until((session) => session.files.single.sentBytes == 3);
+    final sent = container.read(historyProvider).value!.single;
+    expect((sent.title, sent.isIncoming), ('a.txt', false));
 
     const transfer = 'transfers/00112233445566778899aabbccddeeff';
     final offered = request(
