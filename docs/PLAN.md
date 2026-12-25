@@ -14,7 +14,7 @@ Safari, without an iPhone app.
 | 3 | Browser mode, and an editable device name in Settings | Move files between an Android phone and any laptop or iPhone, through a browser. The other person sees the name you chose, such as "My phone" |
 | 4 | Discovery, pairing, app-to-app sending, and sending text | Android to Android, Windows, Mac or Linux, without typing addresses |
 | 5 | Pairing by QR code | An Android phone scans a code on the other device, instead of comparing six digits |
-| 6 | Resume, history and error handling | Continue a transfer after the Wi-Fi drops |
+| 6 | Resume, history, opening received files, and error handling | Continue a transfer after the Wi-Fi drops. See past transfers in History. Tap a received file, there or on a finished transfer, to open it in its usual app. On computers, also show it in its folder |
 | 7 | "Move to a new phone" mode | A guided move of photos, videos, contacts and files |
 | 8 | Two signed Android files, builds for the other systems, privacy policy and store checklist | Install FerryDrop on your own phone with one file, and publish it on Google Play with the other |
 
