@@ -27,20 +27,20 @@ app stays available.
 The unfinished code is on the branch `iphone-app-on-hold`. It has never been
 compiled or run. Finishing it needs a paid Apple developer account.
 
-## The two Android files in milestone 8
+## The two Android files
 
 | File | For | Notes |
 | --- | --- | --- |
-| `FerryDrop.apk` | Installing directly on your own phones | Already available as `FerryDrop-test.apk`. Signed with a permanent key, so a new version installs over the old one |
-| `FerryDrop.aab` | Uploading to Google Play | An app bundle, the format that Google Play requires for new apps. It cannot be installed directly |
+| `FerryDrop.apk` | Installing directly on your own phones | A new version installs over the old one |
+| `FerryDrop-Google-Play.aab` | Uploading to Google Play | An app bundle, the format that Google Play requires for new apps. It cannot be installed directly |
 
-GitHub builds both from the same code. The signing key is kept in the
-repository's encrypted secrets, as `ANDROID_SIGNING_KEY`, and never in the code.
-The owner keeps a private copy, because without it no update can install over the
-app. Google Play signs its own
-copies with a key that Google holds, so a phone may have to uninstall one before
-it can install the other. The app ID is `app.ferrydrop.transfer`, chosen by the
-owner on 24 December 2026. It cannot change after the first upload.
+GitHub builds both from the same code and signs both with the same permanent key.
+The key is kept in the repository's encrypted secrets, as `ANDROID_SIGNING_KEY`,
+and never in the code. The owner keeps a private copy, because without it no
+update can install over the app. The [Google Play steps](GOOGLE_PLAY.md) say how
+to give Google a copy, so that phones can update from one file to the other. The
+app ID is `app.ferrydrop.transfer`, chosen by the owner on 24 December 2026. It
+cannot change after the first upload.
 
 ## Needed from the owner
 
