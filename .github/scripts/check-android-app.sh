@@ -179,7 +179,6 @@ restart_app
 ./other_phone old 47653 "$picture" &
 old_phone=$!
 tap 'Codes match'
-tap Accept
 for _ in $(seq 6); do
   sleep 4
   tap Accept
