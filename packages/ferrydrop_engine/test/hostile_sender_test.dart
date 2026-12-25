@@ -153,7 +153,7 @@ void main() {
     await expectLater(finish(checksum), failsWith(TransferFailure.outOfStep));
     await upload([1, 2, 9]);
     await expectLater(finish(checksum), failsWith(TransferFailure.corrupted));
-    expect(bob.savedPaths, isEmpty);
+    expect(bob.finishedPaths, isEmpty);
 
     await upload([1, 2, 3]);
     await finish(checksum);
@@ -164,14 +164,16 @@ void main() {
   test('learns that the disk is full', () async {
     await offer(_one('a.txt', 3));
     // Linux fails every write to /dev/full as if the disk were full.
-    Link('${bob.folder.path}/.ferrydrop-partial/$_id/0.part')
-        .createSync('/dev/full', recursive: true);
+    final partial = Directory('${bob.folder.path}/.ferrydrop-partial')
+        .listSync()
+        .single;
+    Link('${partial.path}/0.part').createSync('/dev/full');
     await expectLater(upload([1, 2, 3]), throwsA(isA<TransferException>()));
     await expectLater(
       connection.send('GET', 'transfers/$_id'),
       failsWith(TransferFailure.storageFull),
     );
-    expect(bob.savedPaths, isEmpty);
+    expect(bob.finishedPaths, isEmpty);
   }, testOn: 'linux');
 
   test('cannot reach the transfer of another device', () async {
@@ -202,7 +204,7 @@ void main() {
     connection.token = session['token']! as String;
     await expectLater(
       connection.send('GET', 'transfers/$_id'),
-      failsWith(TransferFailure.cancelled),
+      failsWith(TransferFailure.unknownTransfer),
     );
     await connection.send('DELETE', 'transfers/$_id');
     expect((await bob.nextTransfer()).receivedBytes, 0);

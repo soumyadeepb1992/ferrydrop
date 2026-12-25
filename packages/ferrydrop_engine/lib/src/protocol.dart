@@ -40,6 +40,10 @@ enum TransferFailure {
   /// current position and tries again.
   outOfStep('out_of_step'),
 
+  /// The receiver does not know this transfer, usually because its app was
+  /// restarted. The sender offers the files again.
+  unknownTransfer('unknown_transfer'),
+
   /// The devices do not understand each other, usually because one needs an
   /// update.
   incompatible('incompatible');

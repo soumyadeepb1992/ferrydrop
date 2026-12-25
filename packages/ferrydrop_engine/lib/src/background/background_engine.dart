@@ -210,9 +210,13 @@ class BackgroundEngine {
     required DeviceIdentity identity,
     required String deviceName,
     required PairedDevices pairedDevices,
+    Future<PeerAddress?> Function(PairedDevice device)? locate,
   }) => BackgroundSender._(_worker, _transfers, (
     identity: identity,
     deviceName: deviceName,
+    locate: locate == null
+        ? null
+        : HostFunction<PairedDevice, PeerAddress?>(locate).remote,
     devices: _PairedDevicesHost(pairedDevices).remote,
   ));
 }
@@ -321,6 +325,7 @@ class BackgroundBrowserShare {
 typedef _SenderSettings = ({
   DeviceIdentity identity,
   String deviceName,
+  RemoteFunction<PairedDevice, PeerAddress?>? locate,
   _RemotePairedDevices devices,
 });
 
@@ -341,6 +346,7 @@ class BackgroundSender {
       Sender(
         identity: settings.identity,
         deviceName: settings.deviceName,
+        locate: settings.locate?.call,
         pairedDevices: settings.devices,
       ),
     ),
@@ -394,21 +400,30 @@ class BackgroundSender {
     required int port,
     required PairedDevice device,
     required List<SendableFile> files,
+    String? id,
   }) async {
-    final id = await _send(_worker, _settings, _transfers.reports.remote, (
+    final transferId = id ?? newTransferId();
+    final number = await _send(_worker, _settings, _transfers.reports.remote, (
+      id: transferId,
       host: host,
       port: port,
       device: device,
       files: files,
     ));
-    return _transfers.outgoing(id, device, files);
+    return _transfers.outgoing(number, transferId, device, files);
   }
 
   static Future<int> _send(
     Worker worker,
     _SenderSettings settings,
     RemoteFunction<(int, TransferReport), void> reports,
-    ({String host, int port, PairedDevice device, List<SendableFile> files})
+    ({
+      String id,
+      String host,
+      int port,
+      PairedDevice device,
+      List<SendableFile> files,
+    })
     request,
   ) => _run(worker, settings, (sender) {
     final transfer = sender.send(
@@ -416,12 +431,18 @@ class BackgroundSender {
       port: request.port,
       device: request.device,
       files: request.files,
+      id: request.id,
     );
     return reportTransfer(
       report: reports,
       progress: transfer.progress,
-      bytes: () => transfer.sentBytes,
-      isAccepted: () => transfer.isAccepted,
+      describe: () => (
+        bytes: transfer.sentBytes,
+        resumedBytes: transfer.resumedBytes,
+        isAccepted: transfer.isAccepted,
+        isReconnecting: transfer.isReconnecting,
+        end: null,
+      ),
       done: transfer.done.then((_) => const []),
       cancel: transfer.cancel,
     );

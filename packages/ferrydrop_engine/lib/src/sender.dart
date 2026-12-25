@@ -15,18 +15,33 @@ import 'sha256_builder.dart';
 /// A device that answered at an address.
 typedef FoundPeer = ({String host, int port, String fingerprint, String name});
 
+/// Where a device can be reached.
+typedef PeerAddress = ({String host, int port});
+
+/// For [Sender.send].
+String newTransferId() => toHex(randomBytes(16));
+
 /// Pairs with other devices and sends them files.
 class Sender {
   Sender({
     required this.identity,
     required this.deviceName,
     required this.pairedDevices,
+    this.locate,
     this.retryDelay = const Duration(seconds: 1),
+    this.patience = const Duration(minutes: 10),
   });
 
   final DeviceIdentity identity;
   final String deviceName;
   final PairedDevices pairedDevices;
+
+  /// Finds a device again after the connection was lost, because it can get
+  /// another address when it returns. Null if it cannot be found.
+  final Future<PeerAddress?> Function(PairedDevice device)? locate;
+
+  /// How long a transfer waits for the other device to return.
+  final Duration patience;
 
   /// The wait after a lost connection. It doubles after each failed attempt.
   final Duration retryDelay;
@@ -199,12 +214,18 @@ class Sender {
   }
 
   /// Offers [files] to a paired [device] and sends them once accepted.
+  ///
+  /// With the [id] of a transfer that lost its connection, it continues where
+  /// that one stopped, without asking the other person again.
   OutgoingTransfer send({
     required String host,
     required int port,
     required PairedDevice device,
     required List<SendableFile> files,
-  }) => OutgoingTransfer._(this, host, port, device, files).._start();
+    String? id,
+  }) =>
+      OutgoingTransfer._(this, host, port, device, files, id ?? newTransferId())
+        .._start();
 
   /// Sends a text or link to a paired [device].
   Future<void> sendText({
@@ -312,25 +333,37 @@ class OutgoingTransfer {
     this._port,
     this.device,
     this.files,
+    this.id,
   ) {
     _done.future.ignore();
   }
 
   static const _maxAttempts = 5;
+  static const _maxRetryDelay = Duration(seconds: 10);
 
   final Sender _sender;
-  final String _host;
-  final int _port;
+  String _host;
+  int _port;
   final PairedDevice device;
   final List<SendableFile> files;
 
-  final _id = toHex(randomBytes(16));
+  /// Identifies the transfer to the receiver.
+  final String id;
+
   final _progress = StreamController<int>.broadcast();
   final _done = Completer<void>();
   final _cancelled = Completer<void>();
   late PeerConnection _connection = _connect();
   int _sentBytes = 0;
+  int _resumedBytes = 0;
   bool _isAccepted = false;
+
+  /// Whether the receiver still has to be told what this transfer is.
+  bool _needsOffer = true;
+  bool _isReconnecting = false;
+
+  /// Whether the current connection has delivered anything.
+  bool _hasMoved = false;
 
   late final int totalBytes = files.fold(0, (sum, file) => sum + file.size);
 
@@ -339,8 +372,16 @@ class OutgoingTransfer {
   /// Whether the other person has accepted the files.
   bool get isAccepted => _isAccepted;
 
+  /// The part of [sentBytes] that the receiver already had from an earlier
+  /// attempt.
+  int get resumedBytes => _resumedBytes;
+
+  /// Whether the connection was lost and the transfer is trying to continue.
+  bool get isReconnecting => _isReconnecting;
+
   /// Emits [sentBytes] every time it changes, which can be thousands of times a
-  /// second. It goes back when data was lost and has to be sent again.
+  /// second. It goes back when data was lost and has to be sent again. Also
+  /// emits when [isAccepted] or [isReconnecting] changes.
   Stream<int> get progress => _progress.stream;
 
   /// Completes when the receiver has verified and saved every file. Fails with
@@ -367,7 +408,12 @@ class OutgoingTransfer {
       await _sendWithRetries();
       _done.complete();
     } on TransferException catch (error) {
-      await _tellReceiver();
+      // After a lost connection, the receiver keeps what it has, so that the
+      // user can try again.
+      if (_cancelled.isCompleted ||
+          error.failure != TransferFailure.connectionLost) {
+        await _tellReceiver();
+      }
       _done.completeError(
         _cancelled.isCompleted
             ? const TransferException(TransferFailure.cancelled)
@@ -382,40 +428,85 @@ class OutgoingTransfer {
   Future<void> _sendWithRetries() async {
     var attempts = 0;
     var furthest = 0;
+    final waiting = Stopwatch();
     while (true) {
+      _hasMoved = false;
       try {
         if (_connection.token == null) {
           await _sender._logIn(_connection, device);
         }
-        if (!_isAccepted) {
+        if (_needsOffer) {
           await _offer();
+          _needsOffer = false;
           _isAccepted = true;
         }
         return await _sendFiles();
       } on TransferException catch (error) {
-        final canRetry =
-            error.failure == TransferFailure.connectionLost ||
-            error.failure == TransferFailure.outOfStep;
-        if (_cancelled.isCompleted || !canRetry) rethrow;
+        if (_cancelled.isCompleted) rethrow;
         if (_sentBytes > furthest) {
           furthest = _sentBytes;
           attempts = 0;
         }
-        if (++attempts >= _maxAttempts) rethrow;
+        attempts++;
+        if (_hasMoved) waiting.reset();
+        waiting.start();
+        final canRetry = switch (error.failure) {
+          TransferFailure.outOfStep => attempts < _maxAttempts,
+          TransferFailure.unknownTransfer =>
+            _needsOffer = attempts < _maxAttempts,
+          TransferFailure.connectionLost when !_isAccepted =>
+            attempts < _maxAttempts,
+          // Another device can get the address while this one is away.
+          TransferFailure.connectionLost || TransferFailure.wrongDevice
+              when _isAccepted =>
+            waiting.elapsed < _sender.patience,
+          _ => false,
+        };
+        if (!canRetry) rethrow;
         _connection.close();
-        await Future.any([
-          Future<void>.delayed(_sender.retryDelay * pow(2, attempts - 1)),
-          _cancelled.future,
-        ]);
+        _setReconnecting(true);
+        await _pause(attempts);
+        if (attempts > 1) await _locate();
         if (_cancelled.isCompleted) rethrow;
         _connection = _connect();
       }
     }
   }
 
+  /// Waits longer after each failed attempt.
+  Future<void> _pause(int attempts) {
+    final delay = _sender.retryDelay * pow(2, min(attempts, 10) - 1);
+    return Future.any([
+      Future<void>.delayed(delay < _maxRetryDelay ? delay : _maxRetryDelay),
+      _cancelled.future,
+    ]);
+  }
+
+  Future<void> _locate() async {
+    final locate = _sender.locate;
+    if (locate == null) return;
+    try {
+      final found = await Future.any([
+        locate(device),
+        _cancelled.future.then((_) => null),
+      ]);
+      if (found == null) return;
+      _host = found.host;
+      _port = found.port;
+    } on Exception {
+      // The old address may still work.
+    }
+  }
+
+  void _setReconnecting(bool isReconnecting) {
+    if (_isReconnecting == isReconnecting) return;
+    _isReconnecting = isReconnecting;
+    if (!_progress.isClosed) _progress.add(_sentBytes);
+  }
+
   Future<void> _offer() => _connection.send(
     'PUT',
-    'transfers/$_id',
+    'transfers/$id',
     json: {
       'files': [
         for (final file in files) {'path': file.path, 'size': file.size},
@@ -425,7 +516,8 @@ class OutgoingTransfer {
   );
 
   Future<void> _sendFiles() async {
-    final status = await _connection.send('GET', 'transfers/$_id');
+    final status = await _askStatus();
+    _setReconnecting(false);
     final states = status['files'];
     if (states is! List<Object?> || states.length != files.length) {
       throw const TransferException(TransferFailure.incompatible);
@@ -439,25 +531,43 @@ class OutgoingTransfer {
           _ => throw const TransferException(TransferFailure.incompatible),
         },
     ];
-    _report(received.fold(0, (sum, state) => sum + state.$1));
+    final total = received.fold(0, (sum, state) => sum + state.$1);
+    if (_sentBytes == 0) _resumedBytes = total;
+    _report(total);
     for (final (index, (count, isDone)) in received.indexed) {
       if (!isDone) await _sendFile(index, count);
+    }
+  }
+
+  Future<Json> _askStatus() async {
+    while (true) {
+      try {
+        return await _connection.send('GET', 'transfers/$id');
+      } on TransferException catch (error) {
+        // The receiver is checking what it already has.
+        if (error.failure != TransferFailure.busy) rethrow;
+        await _pause(1);
+        if (_cancelled.isCompleted) rethrow;
+      }
     }
   }
 
   Future<void> _sendFile(int index, int offset) async {
     final checksum = Sha256Builder();
     final reader = _FileReader(files[index], offset, checksum, (count) {
+      _hasMoved = true;
       _report(_sentBytes + count);
     });
     final remaining = files[index].size - offset;
     try {
+      // Before the request, which would time out while a large file is read.
+      await reader.skip(() => _cancelled.isCompleted);
       if (remaining == 0) {
         await reader.read().drain<void>();
       } else {
         await _connection.send(
           'PUT',
-          'transfers/$_id/files/$index?offset=$offset',
+          'transfers/$id/files/$index?offset=$offset',
           body: reader.read(),
           length: remaining,
         );
@@ -467,10 +577,12 @@ class OutgoingTransfer {
         throw const TransferException(TransferFailure.sourceChanged);
       }
       rethrow;
+    } finally {
+      await reader.close();
     }
     await _connection.send(
       'POST',
-      'transfers/$_id/files/$index/finish',
+      'transfers/$id/files/$index/finish',
       json: {'sha256': checksum.close()},
     );
   }
@@ -487,7 +599,7 @@ class OutgoingTransfer {
     _connection = _connect();
     try {
       await _sender._logIn(_connection, device);
-      await _connection.send('DELETE', 'transfers/$_id');
+      await _connection.send('DELETE', 'transfers/$id');
     } on TransferException {
       // The receiver is gone, or has already ended the transfer.
     }
@@ -507,33 +619,55 @@ class _FileReader {
   /// True if the file could not be read, or no longer has the offered size.
   bool hasFailed = false;
 
-  Stream<List<int>> read() async* {
-    var position = 0;
-    final chunks = StreamIterator(_file.open(0));
-    try {
-      while (await _next(chunks)) {
-        final chunk = chunks.current;
-        final start = position;
-        position += chunk.length;
-        if (position > _file.size) _fail();
-        _checksum.add(chunk);
-        if (position <= _offset) continue;
-        final fresh = start >= _offset ? chunk : chunk.sublist(_offset - start);
-        yield fresh;
-        _onSent(fresh.length);
+  late final _chunks = StreamIterator(_file.open(0));
+  int _position = 0;
+
+  /// What was read beyond the offset while skipping.
+  List<int> _extra = const [];
+
+  /// Reads the part that the receiver already has.
+  Future<void> skip(bool Function() isCancelled) async {
+    while (_position < _offset) {
+      if (isCancelled()) {
+        throw const TransferException(TransferFailure.cancelled);
       }
-      if (position != _file.size) _fail();
-    } finally {
-      await chunks.cancel();
+      if (!await _next()) _fail();
+      final chunk = _chunks.current;
+      final excess = _position - _offset;
+      if (excess > 0) _extra = chunk.sublist(chunk.length - excess);
     }
   }
 
-  Future<bool> _next(StreamIterator<List<int>> chunks) async {
+  /// Reads the rest.
+  Stream<List<int>> read() async* {
+    if (_extra.isNotEmpty) {
+      yield _extra;
+      _onSent(_extra.length);
+    }
+    while (await _next()) {
+      yield _chunks.current;
+      _onSent(_chunks.current.length);
+    }
+    if (_position != _file.size && !_isClosed) _fail();
+  }
+
+  bool _isClosed = false;
+
+  Future<void> close() {
+    _isClosed = true;
+    return _chunks.cancel();
+  }
+
+  Future<bool> _next() async {
     try {
-      return await chunks.moveNext();
+      if (!await _chunks.moveNext()) return false;
     } on Exception {
       _fail();
     }
+    _position += _chunks.current.length;
+    if (_position > _file.size) _fail();
+    _checksum.add(_chunks.current);
+    return true;
   }
 
   Never _fail() {
