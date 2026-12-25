@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:ferrydrop_engine/ferrydrop_engine.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../history/history.dart';
 import '../platform/device_platform.dart';
 import '../platform/keep_awake.dart';
 import '../questions/questions.dart';
@@ -77,6 +78,9 @@ class BrowserSessionNotifier extends Notifier<BrowserSession> {
   /// arrive from a share that is stopping.
   int _session = 0;
 
+  /// The files that a browser has downloaded completely.
+  final _downloaded = <String>{};
+
   DevicePlatform get _platform => ref.read(devicePlatformProvider);
 
   @override
@@ -98,6 +102,7 @@ class BrowserSessionNotifier extends Notifier<BrowserSession> {
     if (state is! SessionOff) return;
     state = const SessionStarting();
     final session = ++_session;
+    _downloaded.clear();
     final questions = ref.read(questionProvider.notifier);
     try {
       final folder = await _platform.receivedFilesFolder();
@@ -111,7 +116,9 @@ class BrowserSessionNotifier extends Notifier<BrowserSession> {
         onTransfer: ref.read(transfersProvider.notifier).trackIncoming,
         onText: ref.read(receivedTextsProvider.notifier).add,
         onChange: (share) {
-          if (session == _session) _show(share);
+          if (session != _session) return;
+          _remember(share);
+          _show(share);
         },
         freeSpace: freeSpaceOf(_platform, folder),
       );
@@ -144,6 +151,29 @@ class BrowserSessionNotifier extends Notifier<BrowserSession> {
   void addText(String text) => unawaited(_share?.addText(text));
 
   void removeText(String id) => unawaited(_share?.removeText(id));
+
+  void _remember(BrowserShareState share) {
+    if (!ref.mounted) return;
+    for (final (:id, :name, :size, :sentBytes) in share.files) {
+      if (size == 0 || sentBytes < size || !_downloaded.add(id)) continue;
+      unawaited(
+        ref
+            .read(historyProvider.notifier)
+            .save(
+              HistoryEntry(
+                id: 'browser ${share.fingerprint} $id',
+                isIncoming: false,
+                deviceName: share.browserName ?? 'a browser',
+                title: name.split('/').last,
+                fileCount: 1,
+                totalBytes: size,
+                time: DateTime.now(),
+                state: HistoryState.done,
+              ),
+            ),
+      );
+    }
+  }
 
   void _show(BrowserShareState share) {
     if (!ref.mounted) return;

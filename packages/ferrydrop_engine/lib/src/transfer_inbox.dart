@@ -9,6 +9,7 @@ import 'protocol.dart';
 import 'receiver_requests.dart';
 import 'request_handling.dart';
 import 'transfer_plan.dart';
+import 'unfinished_transfer.dart';
 
 /// Handles offers and the transfers that follow, whether they come from another
 /// FerryDrop app or from a browser. The caller has already checked who is
@@ -21,6 +22,7 @@ class TransferInbox {
     required this.freeSpace,
     required this.answerTimeout,
     required this.idleTimeout,
+    this.keepsUnfinished = false,
   });
 
   final Directory destination;
@@ -30,9 +32,16 @@ class TransferInbox {
   final Duration answerTimeout;
   final Duration idleTimeout;
 
-  /// How many inboxes are using each folder. An app can receive from another app
-  /// and from a browser at the same time.
-  static final _users = <String, int>{};
+  /// Whether a transfer that lost its connection can continue later. That needs
+  /// a `senderId` that stays the same.
+  final bool keepsUnfinished;
+
+  /// How long unfinished transfers are kept.
+  static const _keepFor = Duration(days: 7);
+
+  /// The folders of the running transfers. An app can receive from another app
+  /// and from a browser at the same time, so they are known to every inbox.
+  static final _inUse = <String>{};
 
   Timer? _sweeper;
   final _offers = <String, _PendingOffer>{};
@@ -41,24 +50,38 @@ class TransferInbox {
   Directory get _partials =>
       Directory(p.join(destination.path, '.ferrydrop-partial'));
 
-  /// Clears anything left by a crash, and starts watching for lost senders.
+  /// Clears what can no longer be continued, and starts watching for lost
+  /// senders.
   Future<void> open() async {
-    final folder = _partials;
-    final users = _users[folder.path] = (_users[folder.path] ?? 0) + 1;
-    try {
-      if (users == 1 && await folder.exists()) {
-        await folder.delete(recursive: true);
-      }
-    } on FileSystemException {
-      _release();
-      rethrow;
-    }
+    await _clearUnfinished(
+      (folder) async =>
+          (await UnfinishedTransfer.open(folder, destination)).id == null ||
+          DateTime.now().difference(
+                await UnfinishedTransfer.lastChange(folder),
+              ) >
+              _keepFor,
+    );
     _sweeper = Timer.periodic(idleTimeout ~/ 4, (_) => _endIdleTransfers());
   }
 
-  void _release() => _users.update(_partials.path, (users) => users - 1);
+  /// Deletes the leftovers for which [shouldDelete] is true.
+  Future<void> _clearUnfinished(
+    Future<bool> Function(Directory folder) shouldDelete,
+  ) async {
+    if (!await _partials.exists()) return;
+    await for (final entry in _partials.list(followLinks: false)) {
+      if (_inUse.contains(entry.path)) continue;
+      try {
+        if (entry is! Directory || await shouldDelete(entry)) {
+          await entry.delete(recursive: true);
+        }
+      } on FileSystemException {
+        // From before the app was reinstalled. Android protects such files.
+      }
+    }
+  }
 
-  /// Withdraws every question and cancels unfinished transfers.
+  /// Withdraws every question and stops the running transfers.
   Future<void> close() async {
     if (_sweeper == null) return;
     _sweeper?.cancel();
@@ -67,21 +90,23 @@ class TransferInbox {
       withdraw(offer.withdrawn);
     }
     for (final transfer in _transfers.values.toList()) {
-      await transfer.cancel();
+      await transfer.stop(TransferFailure.connectionLost);
     }
     _transfers.clear();
-    _release();
     try {
       await _partials.delete();
     } on FileSystemException {
-      // Never created, or not empty. The next start clears it.
+      // Never created, or something in it can still be continued.
     }
   }
 
   void _endIdleTransfers() {
-    final limit = DateTime.now().subtract(idleTimeout);
+    final now = DateTime.now();
     _transfers.removeWhere((_, transfer) {
-      if (transfer.lastActivity.isAfter(limit)) return false;
+      // Remembering how a transfer ended for longer lets a sender that returns
+      // late find out.
+      final limit = transfer.isStopped ? idleTimeout * 2 : idleTimeout;
+      if (now.difference(transfer.lastActivity) < limit) return false;
       unawaited(transfer.stop(TransferFailure.connectionLost));
       return true;
     });
@@ -109,7 +134,11 @@ class TransferInbox {
 
     final transfer = _transfers[id];
     if (transfer == null || transfer.senderId != senderId) {
-      throw const TransferException(TransferFailure.cancelled);
+      throw TransferException(
+        keepsUnfinished
+            ? TransferFailure.unknownTransfer
+            : TransferFailure.cancelled,
+      );
     }
     switch ((request.method, rest)) {
       case ('GET', []):
@@ -167,8 +196,18 @@ class TransferInbox {
     // A sender that lost the connection repeats its offer with the same ID.
     final running = _transfers[id];
     if (running != null) {
-      if (running.senderId == senderId) return;
-      throw const TransferException(TransferFailure.busy);
+      if (running.senderId != senderId) {
+        throw const TransferException(TransferFailure.busy);
+      }
+      switch (running.failure) {
+        case null:
+          return;
+        case TransferFailure.cancelled:
+          throw const TransferException(TransferFailure.cancelled);
+        default:
+          // The user of the other device tries again after a failure.
+          _transfers.remove(id);
+      }
     }
     var offer = _offers[id];
     if (offer == null) {
@@ -193,41 +232,127 @@ class TransferInbox {
     _PendingOffer offer,
     TransferPlan plan,
   ) async {
-    await _checkSpace(plan);
-    final accepted = await askUser(
-      answerTimeout,
-      offer.withdrawn,
-      (withdrawn) => onOffer(
-        IncomingOffer(
-          senderName: offer.senderName,
-          plan: plan,
-          withdrawn: withdrawn,
-        ),
-      ),
-    );
+    final earlier = await _findEarlier(offer.senderId, plan);
+    final received = earlier == null
+        ? 0
+        : await IncomingTransferWriter.countEarlierBytes(earlier, plan);
+    await _checkSpace(plan, received, earlier?.folder);
+    // The same transfer, which the user has already accepted, continues without
+    // asking again. That happens when this app was closed in the meantime.
+    final accepted =
+        earlier?.id == id ||
+        await askUser(
+          answerTimeout,
+          offer.withdrawn,
+          (withdrawn) => onOffer(
+            IncomingOffer(
+              senderName: offer.senderName,
+              plan: plan,
+              withdrawn: withdrawn,
+              receivedBytes: received,
+            ),
+          ),
+        );
     if (!accepted) throw const TransferException(TransferFailure.declined);
     // Other transfers may have used the space while the user was deciding.
-    await _checkSpace(plan);
-    final transfer = IncomingTransferWriter(
-      senderId: offer.senderId,
-      senderName: offer.senderName,
-      plan: plan,
-      destination: destination,
-      partial: Directory(p.join(_partials.path, id)),
-    );
+    await _checkSpace(plan, received, earlier?.folder);
+    if (_sweeper == null) {
+      throw const TransferException(TransferFailure.connectionLost);
+    }
+    final folder = earlier?.folder ?? Directory(p.join(_partials.path, id));
+    for (final other in _transfers.values.toList()) {
+      // The sender started again before this device noticed that it had gone.
+      if (other.partial.path == folder.path) {
+        await other.stop(TransferFailure.cancelled);
+      }
+    }
+    IncomingTransferWriter transfer;
+    try {
+      // Read again, because a transfer that was just stopped may have added to
+      // it.
+      transfer = await _start(id, offer, plan, folder, isKept: earlier != null);
+    } on FileSystemException {
+      if (earlier == null) rethrow;
+      // Android does not let the app touch files from before it was
+      // reinstalled, so use a new folder.
+      transfer = await _start(
+        id,
+        offer,
+        plan,
+        Directory(p.join(_partials.path, id)),
+        isKept: false,
+      );
+    }
     _transfers[id] = transfer;
     onTransfer(transfer);
   }
 
-  Future<void> _checkSpace(TransferPlan plan) async {
+  Future<IncomingTransferWriter> _start(
+    String id,
+    _PendingOffer offer,
+    TransferPlan plan,
+    Directory folder, {
+    required bool isKept,
+  }) async {
+    _inUse.add(folder.path);
+    try {
+      final transfer = await IncomingTransferWriter.open(
+        id: id,
+        senderId: offer.senderId,
+        senderName: offer.senderName,
+        plan: plan,
+        destination: destination,
+        partial: folder,
+        record: isKept
+            ? await UnfinishedTransfer.open(folder, destination)
+            : null,
+      );
+      transfer.done.whenComplete(() => _inUse.remove(folder.path)).ignore();
+      return transfer;
+    } on Object {
+      _inUse.remove(folder.path);
+      rethrow;
+    }
+  }
+
+  /// What is left of an earlier attempt to send [plan], or an empty record. Null
+  /// if this transfer cannot be continued later.
+  Future<UnfinishedTransfer?> _findEarlier(
+    String senderId,
+    TransferPlan plan,
+  ) async {
+    if (!keepsUnfinished) return null;
+    final folder = Directory(
+      p.join(_partials.path, UnfinishedTransfer.folderName(senderId, plan)),
+    );
+    // Someone can send the same files twice at once.
+    final isTaken = _transfers.values.any(
+      (transfer) =>
+          transfer.partial.path == folder.path && transfer.isReceiving,
+    );
+    return isTaken ? null : UnfinishedTransfer.open(folder, destination);
+  }
+
+  /// Fails unless the rest of [plan] fits. Makes room, if necessary, by
+  /// deleting unfinished transfers other than the one in [continued].
+  Future<void> _checkSpace(
+    TransferPlan plan,
+    int received,
+    Directory? continued,
+  ) async {
+    if (await _fits(plan.totalBytes - received)) return;
+    await _clearUnfinished((folder) async => folder.path != continued?.path);
+    if (await _fits(plan.totalBytes - received)) return;
+    throw const TransferException(TransferFailure.storageFull);
+  }
+
+  Future<bool> _fits(int bytes) async {
     final free = await freeSpace?.call();
-    if (free == null) return;
+    if (free == null) return true;
     final promised = _transfers.values
         .where((transfer) => !transfer.isStopped)
         .fold(0, (sum, t) => sum + t.plan.totalBytes - t.receivedBytes);
-    if (plan.totalBytes > free - promised) {
-      throw const TransferException(TransferFailure.storageFull);
-    }
+    return bytes <= free - promised;
   }
 }
 

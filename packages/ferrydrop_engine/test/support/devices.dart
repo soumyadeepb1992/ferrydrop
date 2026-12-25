@@ -10,6 +10,7 @@ import 'package:test/test.dart';
 /// Generating a key takes a moment, so the tests share these.
 final aliceIdentity = DeviceIdentity.generate();
 final bobIdentity = DeviceIdentity.generate();
+final eveIdentity = DeviceIdentity.generate();
 
 /// A folder that is deleted after the test.
 Future<Directory> tempFolder() async {
@@ -68,18 +69,30 @@ class TestReceiver {
         p.split(p.relative(entry.path, from: folder.path)).join('/'),
   ]..sort();
 
+  /// Without what is kept for continuing a transfer later.
+  List<String> get finishedPaths => [
+    for (final path in savedPaths)
+      if (!path.startsWith('.ferrydrop-partial/')) path,
+  ];
+
   Uint8List read(String path) =>
       File(p.join(folder.path, path)).readAsBytesSync();
 }
 
 /// A sending device.
 class TestSender {
+  TestSender({this.patience = const Duration(seconds: 2), this.locate});
+
+  final Duration patience;
+  final Future<PeerAddress?> Function(PairedDevice device)? locate;
   final paired = InMemoryPairedDevices();
   late final sender = Sender(
     identity: aliceIdentity,
     deviceName: 'Alice',
     pairedDevices: paired,
     retryDelay: const Duration(milliseconds: 10),
+    patience: patience,
+    locate: locate,
   );
 
   Future<PairedDevice> pairWith(TestReceiver other) async => sender
@@ -88,8 +101,15 @@ class TestSender {
   OutgoingTransfer send(
     PairedDevice device,
     int port,
-    List<SendableFile> files,
-  ) => sender.send(host: '127.0.0.1', port: port, device: device, files: files);
+    List<SendableFile> files, {
+    String? id,
+  }) => sender.send(
+    host: '127.0.0.1',
+    port: port,
+    device: device,
+    files: files,
+    id: id,
+  );
 }
 
 Matcher failsWith(TransferFailure failure) => throwsA(
@@ -115,8 +135,11 @@ SendableFile memoryFile(String path, List<int> bytes) => SendableFile(
 class UnreliableNetwork {
   UnreliableNetwork._(this._server);
 
-  static Future<UnreliableNetwork> to(int port) async {
-    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+  static Future<UnreliableNetwork> to(int port, {int ownPort = 0}) async {
+    final server = await ServerSocket.bind(
+      InternetAddress.loopbackIPv4,
+      ownPort,
+    );
     final network = UnreliableNetwork._(server);
     server.listen((client) => network._connect(client, port));
     addTearDown(network.close);
@@ -133,7 +156,12 @@ class UnreliableNetwork {
   int cuts = 0;
 
   Future<void> _connect(Socket client, int port) async {
-    final server = await Socket.connect(InternetAddress.loopbackIPv4, port);
+    final Socket server;
+    try {
+      server = await Socket.connect(InternetAddress.loopbackIPv4, port);
+    } on SocketException {
+      return client.destroy();
+    }
     for (final socket in [client, server]) {
       _open.add(socket);
       socket.done.ignore();

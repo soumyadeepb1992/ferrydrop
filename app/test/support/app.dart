@@ -3,10 +3,12 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:ferrydrop/src/app.dart';
+import 'package:ferrydrop/src/history/history.dart';
 import 'package:ferrydrop/src/nearby/app_receiver.dart';
 import 'package:ferrydrop/src/nearby/connect_dialog.dart';
 import 'package:ferrydrop/src/nearby/discovery.dart';
 import 'package:ferrydrop/src/platform/device_platform.dart';
+import 'package:ferrydrop/src/platform/file_opener.dart';
 import 'package:ferrydrop/src/platform/secret_store.dart';
 import 'package:ferrydrop/src/settings/theme_mode_provider.dart';
 import 'package:ferrydrop/src/sharing/browser_session.dart';
@@ -39,6 +41,23 @@ class FakePlatform extends DevicePlatform {
   /// What the camera sees, or the exception that scanning throws.
   Object? scanned;
   final inGallery = <String>[];
+  final opened = <String>[];
+  final shown = <String>[];
+
+  /// How opening a file goes.
+  OpenResult openResult = OpenResult.opened;
+
+  @override
+  Future<OpenResult> openFile(File file) async {
+    opened.add(file.path);
+    return openResult;
+  }
+
+  @override
+  Future<OpenResult> showInFolder(File file) async {
+    shown.add(file.path);
+    return OpenResult.opened;
+  }
 
   @override
   Future<String> defaultDeviceName() async => 'Pixel 9';
@@ -124,6 +143,10 @@ class FakeTransfers extends TransfersNotifier {
   FakeTransfers(this.initial);
 
   final List<Transfer> initial;
+  final sentAgain = <int>[];
+
+  @override
+  Future<void> sendAgain(int id) async => sentAgain.add(id);
 
   @override
   List<Transfer> build() => initial;
@@ -159,6 +182,8 @@ Future<void> pumpApp(
   FakePlatform? platform,
   BackgroundSender? sender,
   List<Transfer> transfers = const [],
+  FakeTransfers? transfersNotifier,
+  InMemoryHistoryStore? history,
   List<NearbyDevice> devices = const [],
   ReceiverStatus receiver = const ReceiverOn(
     addresses: ['192.168.1.20'],
@@ -182,7 +207,12 @@ Future<void> pumpApp(
         if (sender != null) senderProvider.overrideWith((ref) => sender),
         discoveryProvider.overrideWithValue(FakeDiscovery(devices)),
         appReceiverProvider.overrideWith(() => FakeReceiver(receiver)),
-        transfersProvider.overrideWith(() => FakeTransfers(transfers)),
+        historyStoreProvider.overrideWithValue(
+          history ?? InMemoryHistoryStore(),
+        ),
+        transfersProvider.overrideWith(
+          () => transfersNotifier ?? FakeTransfers(transfers),
+        ),
         browserSessionProvider.overrideWith(
           () => notifier ?? FakeSession(session),
         ),

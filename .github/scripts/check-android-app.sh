@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Checks that the APK for phones is signed correctly and installs on an emulated
 # Android 11 phone. Then opens the same app built for the emulator's own
-# processor, because the emulator cannot run all of the code for phones.
+# processor, because the emulator cannot run all of the code for phones. There it
+# opens the QR scanner, receives a file and opens that file.
 #
 # Usage: check-android-app.sh <APK for phones> <APK for the emulator>
 set -euo pipefail
@@ -60,17 +61,86 @@ echo 'On the screen:'
 "$adb" shell cat /sdcard/screen.xml |
   grep -oE '(text|content-desc)="[^"]+"' || true
 
+read_screen() {
+  "$adb" shell uiautomator dump /sdcard/screen.xml >/dev/null || true
+  "$adb" shell cat /sdcard/screen.xml
+}
+
+scroll() {
+  "$adb" shell input swipe 500 1400 500 900 400
+  sleep 1
+}
+
+# Waits until something with this label is on the screen, then taps it.
+tap() {
+  local bounds=''
+  for attempt in $(seq 15); do
+    [ "$attempt" -gt 8 ] && scroll
+    # A label can continue after a line break, written as "&#10;".
+    bounds=$(read_screen |
+      grep -oE "content-desc=\"$1[\"&][^>]*bounds=\"[^\"]+\"" |
+      grep -oE 'bounds="[^"]+"' | head -1 | grep -oE '[0-9]+' | xargs || true)
+    [ -n "$bounds" ] && break
+    sleep 1
+  done
+  [ -n "$bounds" ] || { read_screen; echo "Not on the screen: $1"; exit 1; }
+  # shellcheck disable=SC2086
+  set -- $bounds
+  "$adb" shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
+}
+
 # Opens the QR scanner, which is a separate screen that Flutter does not test.
 "$adb" shell pm grant "$package" android.permission.CAMERA
-read -r x y < <("$adb" shell cat /sdcard/screen.xml |
-  grep -oE 'content-desc="Scan a QR code"[^>]*bounds="[^"]+"' |
-  grep -oE '[0-9]+' | tail -4 | xargs |
-  awk '{ print int(($1 + $3) / 2), int(($2 + $4) / 2) }')
-"$adb" shell input tap "$x" "$y"
+tap 'Scan a QR code'
 sleep 8
 "$adb" shell dumpsys activity activities |
   grep -E 'ResumedActivity.*CaptureActivity' ||
   { echo 'The QR scanner did not open.'; exit 1; }
+"$adb" shell input keyevent KEYCODE_BACK
+
+# Receives a file, with curl as the browser, and opens it in another app.
+tap Receive
+tap 'Receive from a browser'
+code=''
+for _ in $(seq 15); do
+  # Screen readers get the digits one by one.
+  code=$(read_screen | grep -oE '([0-9] ){5}[0-9]' | head -1 | tr -d ' ' || true)
+  [ -n "$code" ] && break
+  scroll
+done
+[ -n "$code" ] || { read_screen; echo 'There is no code for a browser.'; exit 1; }
+"$adb" forward tcp:8443 tcp:8443
+browser() {
+  curl --silent --show-error --fail --insecure --max-time 60 \
+    --cookie cookies.txt --cookie-jar cookies.txt \
+    --header 'X-FerryDrop: 1' "$@"
+}
+api=https://127.0.0.1:8443/api
+transfer=$api/transfers/00112233445566778899aabbccddeeff
+echo 'Hello from FerryDrop' >hello.txt
+browser --data "{\"secret\":\"$code\"}" "$api/connect"
+browser --request PUT --data "{\"files\":[{\"path\":\"hello.txt\",\"size\":$(stat -c %s hello.txt)}]}" \
+  "$transfer" &
+offer=$!
+tap Accept
+wait "$offer"
+browser --request PUT --data-binary @hello.txt "$transfer/files/0?offset=0"
+browser --data "{\"sha256\":\"$(sha256sum hello.txt | cut -d' ' -f1)\"}" \
+  "$transfer/files/0/finish"
+echo
+"$adb" shell cat /sdcard/Download/FerryDrop/hello.txt | diff - hello.txt
+tap Open
+sleep 6
+"$adb" shell dumpsys activity activities |
+  grep -m 1 "dat=content://$package.files/" ||
+  { read_screen; echo 'No other app opened the received file.'; exit 1; }
+"$adb" shell dumpsys activity activities | grep ResumedActivity
+if "$adb" shell dumpsys activity activities |
+  grep ResumedActivity | grep "$package/"; then
+  read_screen
+  echo 'FerryDrop is still on the screen.'
+  exit 1
+fi
 "$adb" logcat -d -s flutter:V AndroidRuntime:E DEBUG:F >app.log
 
 "$adb" shell pidof "$package" || { echo 'The app closed itself.'; exit 1; }

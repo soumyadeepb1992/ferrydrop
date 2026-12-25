@@ -25,11 +25,15 @@ class IncomingOffer {
     required this.senderName,
     required this.plan,
     required this.withdrawn,
+    this.receivedBytes = 0,
   });
 
   /// The name that the sender gave itself.
   final String senderName;
   final TransferPlan plan;
+
+  /// How much is already here, from an earlier attempt that was interrupted.
+  final int receivedBytes;
 
   /// Completes when the question should disappear from the screen.
   final Future<void> withdrawn;

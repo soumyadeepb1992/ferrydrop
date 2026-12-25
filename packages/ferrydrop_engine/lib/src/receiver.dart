@@ -74,6 +74,7 @@ class Receiver {
     freeSpace: freeSpace,
     answerTimeout: answerTimeout,
     idleTimeout: idleTimeout,
+    keepsUnfinished: true,
   );
 
   /// The port that senders connect to. Only valid after [start].
@@ -98,7 +99,7 @@ class Receiver {
     server.listen(_handle, onError: (_) {});
   }
 
-  /// Stops listening and cancels unfinished transfers.
+  /// Stops listening. Unfinished transfers can continue after the next start.
   Future<void> stop() async {
     _invite = null;
     withdraw(_pairingQuestion);

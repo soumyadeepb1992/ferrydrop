@@ -149,8 +149,9 @@ void main() {
 
   test('a second receiver leaves unfinished files alone', () async {
     await connect();
-    final partial = File('${bob.folder.path}/.ferrydrop-partial/now/0.part')
-      ..createSync(recursive: true);
+    final transfer = alice.send(device, bob.receiver.port, [_endlessFile()]);
+    final incoming = await bob.nextTransfer();
+    await incoming.progress.firstWhere((bytes) => bytes > 200000);
     final second = Receiver(
       identity: aliceIdentity,
       deviceName: 'Browser',
@@ -163,7 +164,13 @@ void main() {
     );
     await second.start();
     await second.stop();
-    expect(partial.existsSync(), isTrue);
+    final received = incoming.receivedBytes;
+    await incoming.progress.firstWhere((bytes) => bytes > received + 200000);
+    expect(
+      bob.savedPaths.where((path) => path.endsWith('/0.part')),
+      hasLength(1),
+    );
+    await transfer.cancel();
   });
 
   test('never replaces an existing file', () async {
@@ -337,7 +344,7 @@ void main() {
       );
     });
 
-    test('the receiver cleans up after a lost sender', () async {
+    test('the receiver stops waiting for a lost sender', () async {
       await connect(idleTimeout: const Duration(milliseconds: 400));
       final network = await UnreliableNetwork.to(bob.receiver.port);
       alice.send(device, network.port, [_endlessFile()]);
@@ -348,7 +355,7 @@ void main() {
         incoming.done,
         failsWith(TransferFailure.connectionLost),
       );
-      expect(bob.savedPaths, isEmpty);
+      expect(bob.finishedPaths, isEmpty);
     });
   });
 

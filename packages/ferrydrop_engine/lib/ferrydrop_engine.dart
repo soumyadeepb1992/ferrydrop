@@ -14,5 +14,11 @@ export 'src/receiver_requests.dart' show IncomingOffer, PairingRequest;
 export 'src/incoming_transfer.dart' show IncomingTransfer;
 export 'src/sendable_file.dart';
 export 'src/sender.dart'
-    show FoundPeer, OutgoingTransfer, PairingAttempt, Sender;
+    show
+        FoundPeer,
+        OutgoingTransfer,
+        PairingAttempt,
+        PeerAddress,
+        Sender,
+        newTransferId;
 export 'src/transfer_plan.dart' show OfferedFile, TransferPlan;

@@ -5,19 +5,28 @@ import 'package:path/path.dart' as p;
 
 import 'file_names.dart';
 import 'protocol.dart';
+import 'request_handling.dart';
 import 'sha256_builder.dart';
 import 'transfer_plan.dart';
+import 'unfinished_transfer.dart';
 
 /// A transfer that the user accepted and that is now arriving.
 abstract interface class IncomingTransfer {
+  /// Stays the same if the transfer continues after a long interruption.
+  String get id;
+
   /// The name that the sender gave itself.
   String get senderName;
   TransferPlan get plan;
 
   int get receivedBytes;
 
+  /// The part of [receivedBytes] that was already here at the start, from an
+  /// earlier attempt.
+  int get resumedBytes;
+
   /// Emits [receivedBytes] every time it changes, which can be thousands of
-  /// times a second.
+  /// times a second. It goes back when a file has to be sent again.
   Stream<int> get progress;
 
   /// The saved files, once all of them have arrived and been verified.
@@ -34,20 +43,75 @@ abstract interface class IncomingTransfer {
 /// Files first go to [_partial] and move to [_destination] once verified, so a
 /// damaged or half-received file is never mistaken for a good one.
 class IncomingTransferWriter implements IncomingTransfer {
-  IncomingTransferWriter({
+  IncomingTransferWriter._({
+    required this.id,
     required this.senderId,
     required this.senderName,
     required this.plan,
     required this._destination,
     required this._partial,
+    required this._record,
   }) {
     _files = [
       for (final (index, file) in plan.files.indexed)
-        _IncomingFile(file, File(p.join(_partial.path, '$index.part'))),
+        _IncomingFile(file, _part(_partial, index)),
     ];
     // The app may not be listening. The sender is told about failures anyway.
     _done.future.ignore();
   }
+
+  /// Starts a transfer. With a [record], it continues from what an earlier
+  /// attempt left behind, and can itself be continued later.
+  static Future<IncomingTransferWriter> open({
+    required String id,
+    required String senderId,
+    required String senderName,
+    required TransferPlan plan,
+    required Directory destination,
+    required Directory partial,
+    UnfinishedTransfer? record,
+  }) async {
+    final transfer = IncomingTransferWriter._(
+      id: id,
+      senderId: senderId,
+      senderName: senderName,
+      plan: plan,
+      destination: destination,
+      partial: partial,
+      record: record,
+    );
+    if (record != null) {
+      for (final (index, file) in transfer._files.indexed) {
+        await file.findEarlierData(record, index);
+      }
+      await record.accept(id);
+      transfer
+        ..resumedBytes = transfer.receivedBytes
+        .._startReadingBack();
+    }
+    return transfer;
+  }
+
+  /// Counts what an earlier attempt left behind.
+  static Future<int> countEarlierBytes(
+    UnfinishedTransfer record,
+    TransferPlan plan,
+  ) async {
+    var total = 0;
+    for (final (index, offer) in plan.files.indexed) {
+      final file = _IncomingFile(offer, _part(record.folder, index));
+      await file.findEarlierData(record, index);
+      total += file.received;
+    }
+    return total;
+  }
+
+  static File _part(Directory partial, int index) =>
+      File(p.join(partial.path, '$index.part'));
+
+  /// Identifies the transfer to the sender.
+  @override
+  final String id;
 
   /// Tells senders apart. Only this one may continue the transfer.
   final String senderId;
@@ -58,10 +122,14 @@ class IncomingTransferWriter implements IncomingTransfer {
 
   final Directory _destination;
   final Directory _partial;
+  final UnfinishedTransfer? _record;
   late final List<_IncomingFile> _files;
   final _progress = StreamController<int>.broadcast();
   final _done = Completer<List<File>>();
   TransferFailure? _failure;
+  bool _isReadingBack = false;
+  @override
+  int resumedBytes = 0;
 
   /// When the sender was last heard from.
   DateTime lastActivity = DateTime.now();
@@ -75,18 +143,55 @@ class IncomingTransferWriter implements IncomingTransfer {
   @override
   Future<List<File>> get done => _done.future;
 
+  /// Whether the sender is still there. After a lost connection, a request can
+  /// linger without delivering anything.
+  bool get isReceiving {
+    if (isStopped) return false;
+    final silence = DateTime.now().difference(lastActivity);
+    return silence <
+        (_files.any((file) => file.isBusy)
+            ? const Duration(seconds: 5)
+            // Between two files.
+            : const Duration(milliseconds: 500));
+  }
+
   bool get isStopped => _failure != null || _done.isCompleted;
 
   @override
-  Future<void> cancel() => stop(TransferFailure.cancelled);
+  Future<void> cancel() => stop(TransferFailure.cancelled, keepsData: false);
 
-  Future<void> stop(TransferFailure failure) async {
+  /// Why the transfer stopped early, if it did.
+  TransferFailure? get failure => _failure;
+
+  Directory get partial => _partial;
+
+  /// Checksums need the whole file, so the part that was already here has to be
+  /// read once.
+  void _startReadingBack() {
+    if (_files.every((file) => !file.needsReadingBack)) return;
+    _isReadingBack = true;
+    unawaited(() async {
+      try {
+        for (final file in _files) {
+          await file.readBack(() => isStopped);
+        }
+      } on FileSystemException catch (error) {
+        await stop(storageFailureOf(error));
+      } finally {
+        _isReadingBack = false;
+      }
+    }());
+  }
+
+  /// Ends the transfer. Unless [keepsData] is false, it can continue later if
+  /// what was received is worth keeping.
+  Future<void> stop(TransferFailure failure, {bool keepsData = true}) async {
     if (isStopped) return;
     _failure = failure;
     for (final file in _files) {
       await file.interrupt();
     }
-    await _deletePartial();
+    if (!keepsData || _record == null) await _deletePartial();
     // The last file may have been saved in the meantime.
     if (_done.isCompleted) return;
     _done.completeError(TransferException(failure));
@@ -101,6 +206,7 @@ class IncomingTransferWriter implements IncomingTransfer {
       await file.interrupt();
     }
     _checkActive();
+    if (_isReadingBack) throw const TransferException(TransferFailure.busy);
     return [
       for (final file in _files)
         {'received': file.received, 'done': file.saved != null},
@@ -111,7 +217,7 @@ class IncomingTransferWriter implements IncomingTransfer {
   Future<void> write(int index, int offset, Stream<List<int>> body) async {
     final file = _file(index);
     _checkActive();
-    if (file.saved != null || offset != file.received) {
+    if (_isReadingBack || file.saved != null || offset != file.received) {
       throw const TransferException(TransferFailure.outOfStep);
     }
     await _partial.create(recursive: true);
@@ -130,16 +236,29 @@ class IncomingTransferWriter implements IncomingTransfer {
     _checkActive();
     // The sender repeats the request if it did not hear the first answer.
     if (file.saved != null) return;
-    if (file.isBusy || file.received != file.offer.size) {
+    if (_isReadingBack || file.isBusy || file.received != file.offer.size) {
       throw const TransferException(TransferFailure.outOfStep);
     }
     file.isBusy = true;
     try {
-      if (file.checksum.close() != sha256) {
+      final actual = file.earlier?.sha256 ?? file.checksum.close();
+      if (actual != sha256) {
+        final wasResumed = file.isResumed;
         await file.reset();
-        throw const TransferException(TransferFailure.corrupted);
+        if (!_progress.isClosed) _progress.add(receivedBytes);
+        // The start came from an earlier attempt, and the original may have
+        // changed since. The sender sends all of it once more.
+        throw TransferException(
+          wasResumed ? TransferFailure.outOfStep : TransferFailure.corrupted,
+        );
       }
-      file.saved = await _moveIntoPlace(file);
+      if (file.earlier case final earlier?) {
+        file.saved = File(earlier.path);
+      } else {
+        final saved = await _moveIntoPlace(file);
+        await _record?.addSaved(index, saved, sha256);
+        file.saved = saved;
+      }
     } finally {
       file.isBusy = false;
     }
@@ -228,6 +347,38 @@ class _IncomingFile {
   File? saved;
   bool isBusy = false;
 
+  /// Whether some of the data came from an earlier attempt.
+  bool isResumed = false;
+
+  /// The copy that an earlier attempt saved. The sender still has to confirm
+  /// that it is the same file.
+  SavedFile? earlier;
+
+  /// Finds what an earlier attempt left behind.
+  Future<void> findEarlierData(UnfinishedTransfer record, int index) async {
+    earlier = await record.findSaved(index, offer);
+    if (earlier != null) {
+      received = offer.size;
+    } else {
+      final stat = await part.stat();
+      if (stat.type == FileSystemEntityType.file && stat.size <= offer.size) {
+        received = stat.size;
+      }
+    }
+    isResumed = received > 0;
+  }
+
+  bool get needsReadingBack => isResumed && earlier == null;
+
+  /// Brings [checksum] up to date with [part].
+  Future<void> readBack(bool Function() isStopped) async {
+    if (!needsReadingBack) return;
+    await for (final chunk in part.openRead(0, received)) {
+      if (isStopped()) return;
+      checksum.add(chunk);
+    }
+  }
+
   StreamIterator<List<int>>? _incoming;
   Completer<void>? _stopped;
 
@@ -268,8 +419,10 @@ class _IncomingFile {
   }
 
   Future<void> reset() async {
-    await part.delete();
+    if (await part.exists()) await part.delete();
     checksum = Sha256Builder();
     received = 0;
+    isResumed = false;
+    earlier = null;
   }
 }

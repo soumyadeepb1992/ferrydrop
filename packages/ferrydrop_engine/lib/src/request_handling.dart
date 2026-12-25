@@ -54,6 +54,7 @@ int _statusOf(TransferFailure failure) => switch (failure) {
   TransferFailure.declined => HttpStatus.forbidden,
   TransferFailure.notPaired => HttpStatus.unauthorized,
   TransferFailure.outOfStep => HttpStatus.conflict,
+  TransferFailure.unknownTransfer => HttpStatus.notFound,
   TransferFailure.cancelled => HttpStatus.gone,
   TransferFailure.busy => HttpStatus.tooManyRequests,
   TransferFailure.storageFull => HttpStatus.insufficientStorage,

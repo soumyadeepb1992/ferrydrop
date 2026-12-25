@@ -63,6 +63,8 @@ flutter {
 }
 
 dependencies {
+    // Hands received files to the apps that open them.
+    implementation("androidx.core:core:1.17.0")
     // Scans QR codes on the phone itself, without Google's services.
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 }
