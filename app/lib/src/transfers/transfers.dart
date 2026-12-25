@@ -41,6 +41,8 @@ class Transfer {
     this.fileCount = 1,
     this.paths = const [],
     this.canSendAgain = false,
+    this.isMove = false,
+    this.skippedFiles = 0,
   });
 
   final int id;
@@ -74,6 +76,12 @@ class Transfer {
   final List<String> paths;
   final bool canSendAgain;
 
+  /// Whether this is part of a move to a new phone.
+  final bool isMove;
+
+  /// How many files of a move could not be read.
+  final int skippedFiles;
+
   bool get isRunning =>
       state == TransferState.waiting || state == TransferState.moving;
 }
@@ -101,6 +109,8 @@ class TransfersNotifier extends Notifier<List<Transfer>> {
         resumedBytes: () => transfer.resumedBytes,
         isAccepted: () => true,
         cancel: transfer.cancel,
+        isMove: transfer.plan.isMove,
+        skippedFiles: () => transfer.skippedFiles,
       ),
       transfer.progress,
       transfer.done.then((files) {
@@ -114,6 +124,7 @@ class TransfersNotifier extends Notifier<List<Transfer>> {
   void trackOutgoing(
     OutgoingTransfer transfer, {
     Future<OutgoingTransfer> Function()? sendAgain,
+    bool isMove = false,
   }) => _track(
     _Tracked(
       id: transfer.id,
@@ -127,6 +138,8 @@ class TransfersNotifier extends Notifier<List<Transfer>> {
       isReconnecting: () => transfer.isReconnecting,
       cancel: transfer.cancel,
       sendAgain: sendAgain,
+      isMove: isMove,
+      skippedFiles: () => transfer.skippedFiles,
     ),
     transfer.progress,
     transfer.done.then((_) => const []),
@@ -139,7 +152,11 @@ class TransfersNotifier extends Notifier<List<Transfer>> {
     if (sendAgain == null || stopped.isWaitingToSend) return;
     stopped.isWaitingToSend = true;
     try {
-      trackOutgoing(await sendAgain(), sendAgain: sendAgain);
+      trackOutgoing(
+        await sendAgain(),
+        sendAgain: sendAgain,
+        isMove: stopped.isMove,
+      );
     } finally {
       stopped.isWaitingToSend = false;
     }
@@ -214,6 +231,8 @@ class _Tracked {
     required this.resumedBytes,
     required this.isAccepted,
     required this.cancel,
+    required this.isMove,
+    required this.skippedFiles,
     this.isReconnecting,
     this.sendAgain,
   });
@@ -231,6 +250,8 @@ class _Tracked {
   final int Function() resumedBytes;
   final bool Function() isAccepted;
   final Future<void> Function() cancel;
+  final bool isMove;
+  final int Function() skippedFiles;
 
   /// Null if only silence shows that the connection was lost.
   final bool Function()? isReconnecting;
@@ -320,6 +341,8 @@ class _Tracked {
       elapsed: _watch.elapsed,
       resumedBytes: resumed,
       isInterrupted: isInterrupted,
+      isMove: isMove,
+      skippedFiles: skippedFiles(),
       isChecking: isChecking,
       fileCount: names.length,
       paths: [for (final file in _files) file.path],

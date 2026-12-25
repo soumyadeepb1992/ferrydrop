@@ -68,8 +68,23 @@ Future<(Peer, PeerAction)?> connectTo(
 }) => showDialog<(Peer, PeerAction)>(
   context: context,
   barrierDismissible: false,
-  builder: (_) => _ConnectDialog(device, invite),
+  builder: (_) => _ConnectDialog(device, invite, null),
 );
+
+/// Like [connectTo], but does not ask what to send.
+Future<Peer?> connectOnly(
+  BuildContext context,
+  NearbyDevice device, {
+  PairingInvite? invite,
+}) async {
+  Peer? peer;
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => _ConnectDialog(device, invite, (found) => peer = found),
+  );
+  return peer;
+}
 
 /// Asks for the address of a device that cannot be found automatically. The
 /// result has neither a name nor an ID.
@@ -127,10 +142,13 @@ class _Failed extends _Step {
 }
 
 class _ConnectDialog extends ConsumerStatefulWidget {
-  const _ConnectDialog(this.target, this.invite);
+  const _ConnectDialog(this.target, this.invite, this.onReady);
 
   final NearbyDevice target;
   final PairingInvite? invite;
+
+  /// Called instead of asking what to send.
+  final ValueChanged<Peer>? onReady;
 
   @override
   ConsumerState<_ConnectDialog> createState() => _ConnectDialogState();
@@ -232,8 +250,14 @@ class _ConnectDialogState extends ConsumerState<_ConnectDialog> {
     _finish(device);
   }
 
-  void _finish(PairedDevice device) =>
-      _show(_Ready((host: _found.host, port: _found.port, device: device)));
+  void _finish(PairedDevice device) {
+    final peer = (host: _found.host, port: _found.port, device: device);
+    final onReady = widget.onReady;
+    if (onReady == null) return _show(_Ready(peer));
+    if (!mounted) return;
+    onReady(peer);
+    Navigator.of(context).pop();
+  }
 
   void _retry() {
     // Otherwise trying again would only repeat the saved error.

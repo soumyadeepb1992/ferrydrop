@@ -9,6 +9,7 @@ import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.Settings
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
@@ -21,18 +22,23 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMethodCodec
 import java.io.File
+import java.io.IOException
 import kotlin.concurrent.thread
 
 class MainActivity : FlutterActivity() {
     private var pickResult: MethodChannel.Result? = null
     private var scanResult: MethodChannel.Result? = null
     private var folderResult: MethodChannel.Result? = null
+    private var moveResult: MethodChannel.Result? = null
+    private var contactsResult: MethodChannel.Result? = null
     private lateinit var files: ContentFiles
+    private lateinit var contents: PhoneContents
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         files = ContentFiles(contentResolver)
+        contents = PhoneContents(contentResolver, cacheDir)
         MethodChannel(messenger, "ferrydrop/platform").setMethodCallHandler(::onPlatformCall)
         // Reading files must not block the screen.
         MethodChannel(
@@ -72,6 +78,8 @@ class MainActivity : FlutterActivity() {
                 MediaScannerConnection.scanFile(applicationContext, paths, null, null)
                 result.success(null)
             }
+            "pickFolder" -> pickFolder(call.arguments<String>()!!, result)
+            "exportContacts" -> askForContacts(result)
             "openFile" -> result.success(openFile(File(call.arguments<String>()!!)))
             else -> result.notImplemented()
         }
@@ -97,6 +105,9 @@ class MainActivity : FlutterActivity() {
             "opened"
         } catch (error: ActivityNotFoundException) {
             "noApp"
+        } catch (error: IllegalArgumentException) {
+            // Not in a folder from received_files.xml.
+            "notAllowed"
         } catch (error: SecurityException) {
             // The only app for it does not accept files from others.
             "noApp"
@@ -119,6 +130,80 @@ class MainActivity : FlutterActivity() {
         } catch (error: ActivityNotFoundException) {
             pickResult = null
             result.error("unavailable", error.message, null)
+        }
+    }
+
+    /**
+     * Lets the user choose a folder to move. Because they choose it themselves,
+     * FerryDrop needs no permission for all of their photos.
+     */
+    private fun pickFolder(start: String, result: MethodChannel.Result) {
+        if (moveResult != null) {
+            result.error("busy", "A folder picker is already open", null)
+            return
+        }
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            intent.putExtra(
+                DocumentsContract.EXTRA_INITIAL_URI,
+                DocumentsContract.buildDocumentUri(PhoneContents.STORAGE, "primary:$start"),
+            )
+        }
+        try {
+            moveResult = result
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, PICK_FOLDER)
+        } catch (error: ActivityNotFoundException) {
+            moveResult = null
+            result.error("unavailable", error.message, null)
+        }
+    }
+
+    private fun onFolderPicked(tree: Uri?) {
+        val result = moveResult ?: return
+        moveResult = null
+        when {
+            tree == null -> result.success(null)
+            tree.authority != PhoneContents.STORAGE ->
+                result.error("elsewhere", "Not on this phone", null)
+            else -> inBackground(result) { contents.list(tree) }
+        }
+    }
+
+    private fun askForContacts(result: MethodChannel.Result) {
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            inBackground(result) { contents.exportContacts() }
+        } else if (contactsResult != null) {
+            result.error("busy", "Already asking for permission", null)
+        } else {
+            contactsResult = result
+            requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), READ_CONTACTS)
+        }
+    }
+
+    private fun onContactsAnswer(isGranted: Boolean) {
+        val result = contactsResult ?: return
+        contactsResult = null
+        if (isGranted) {
+            inBackground(result) { contents.exportContacts() }
+        } else {
+            result.error("denied", "Permission to read contacts was denied", null)
+        }
+    }
+
+    private fun inBackground(result: MethodChannel.Result, work: () -> Any?) {
+        thread {
+            try {
+                val answer = work()
+                runOnUiThread { result.success(answer) }
+            } catch (error: IOException) {
+                runOnUiThread { result.error("unreadable", error.message, null) }
+            } catch (error: RuntimeException) {
+                // The system's own apps provide this, and differ between phones.
+                runOnUiThread { result.error("unreadable", error.message, null) }
+            }
         }
     }
 
@@ -158,6 +243,9 @@ class MainActivity : FlutterActivity() {
     @Deprecated("FlutterActivity does not support the newer activity result API")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode == SCAN_QR_CODE) return onScanned(resultCode, data)
+        if (requestCode == PICK_FOLDER) {
+            return onFolderPicked(data?.data.takeIf { resultCode == Activity.RESULT_OK })
+        }
         if (requestCode != PICK_FILES) {
             @Suppress("DEPRECATION")
             super.onActivityResult(requestCode, resultCode, data)
@@ -201,6 +289,11 @@ class MainActivity : FlutterActivity() {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == READ_CONTACTS) {
+            return onContactsAnswer(
+                grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED,
+            )
+        }
         if (requestCode != SAVE_FILES) return
         val result = folderResult ?: return
         folderResult = null
@@ -232,6 +325,8 @@ class MainActivity : FlutterActivity() {
         const val SAVE_FILES = 2
         const val SHOW_NOTIFICATION = 3
         const val SCAN_QR_CODE = 4
+        const val PICK_FOLDER = 5
+        const val READ_CONTACTS = 6
         val APP_FILES = setOf("apk", "apks", "apkm", "xapk", "aab")
     }
 }

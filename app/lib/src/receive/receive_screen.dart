@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../common/section_card.dart';
+import '../move/move_screen.dart';
 import '../nearby/app_receiver.dart';
 import '../nearby/qr_pairing.dart';
 import '../settings/device_name_provider.dart';
@@ -33,6 +34,7 @@ class ReceiveScreen extends ConsumerWidget {
             ),
           ],
         ),
+        const MoveCard(),
       ],
     ),
   );

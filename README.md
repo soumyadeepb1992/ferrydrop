@@ -49,6 +49,24 @@ If the Wi-Fi drops, the transfer waits up to ten minutes and continues by itself
 After that, or if the sending app was closed, send the same files again within a
 week. Only the missing part is sent.
 
+## Move to a new phone
+
+This copies photos, videos, contacts and files from an old Android phone to a new
+one, into the same folders. Both need the app.
+
+1. On both phones, tap **Start** under **Move to a new phone** on the **Send**
+   screen. Choose **My old phone** on one and **My new phone** on the other.
+2. On the new phone, tap **Show the code**. Scan it with the old one.
+3. On the old phone, tap what you want to move. For folders, Android opens the
+   right one, and you tap **Use this folder**, then **Allow**.
+4. Tap **Move**, and accept on the new phone.
+5. If you moved contacts, tap **Add contacts** on the new phone.
+
+Nothing is deleted from the old phone. If you do it again later, only what is new
+is copied. Apps, chats, text messages, passwords and settings cannot move.
+
+## Updates
+
 New versions install over the old one and keep your settings and paired devices.
 Versions before 0.5.0 had another app ID, so Android installs this one next to
 them. Uninstall the old one. Its settings and paired devices do not carry over.

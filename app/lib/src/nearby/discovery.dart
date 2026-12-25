@@ -37,6 +37,12 @@ class NearbyDevice {
     required this.port,
   });
 
+  /// The device that shows [invite] as a QR code.
+  NearbyDevice.fromInvite(PairingInvite invite, {required this.name})
+    : id = idOf(invite.fingerprint),
+      addresses = invite.hosts,
+      port = invite.port;
+
   /// The start of the device's fingerprint.
   static String idOf(String fingerprint) => fingerprint.substring(0, 16);
 
