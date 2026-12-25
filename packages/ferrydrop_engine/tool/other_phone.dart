@@ -25,12 +25,14 @@ void _check(bool isRight, String what) {
   if (!isRight) exit(1);
 }
 
-/// Moves files to the emulated phone, then tries to move them again.
+/// Moves files to the emulated phone, then tries to move them again. Those moves
+/// end as soon as they start, which once made the app close itself.
 Future<void> _beOldPhone(int port, File picture) async {
   final sender = Sender(
     identity: DeviceIdentity.generate(),
     deviceName: 'Old phone',
     pairedDevices: InMemoryPairedDevices(),
+    patience: const Duration(seconds: 30),
   );
   final attempt = await sender.pair('127.0.0.1', port);
   stdout.writeln('Pairing with ${attempt.deviceName}');
@@ -49,7 +51,7 @@ Future<void> _beOldPhone(int port, File picture) async {
     // Android refuses this kind of file there.
     file('DCIM/Camera/moved.txt', utf8.encode('Notes')),
   ];
-  for (var round = 1; round <= 2; round++) {
+  for (var round = 1; round <= 6; round++) {
     final transfer = sender.send(
       host: '127.0.0.1',
       port: port,
@@ -60,7 +62,7 @@ Future<void> _beOldPhone(int port, File picture) async {
     await transfer.done;
     stdout.writeln('Move $round is done');
     _check(transfer.skippedFiles == 0, 'nothing was left out');
-    if (round == 2) {
+    if (round > 1) {
       _check(
         transfer.resumedBytes == transfer.totalBytes,
         'nothing is copied twice '

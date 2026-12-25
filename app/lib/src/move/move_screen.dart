@@ -293,7 +293,8 @@ class _ChooseCard extends ConsumerWidget {
   static String _describe(MoveItem item, ChosenItem? chosen) =>
       switch (chosen) {
         null => switch (item) {
-          MoveItem.contacts => 'Tap to add them',
+          MoveItem.contacts =>
+            'Sends all contacts on this phone to the new one',
           MoveItem.downloads => 'Tap to choose files',
           _ => 'Tap, then choose Use this folder',
         },

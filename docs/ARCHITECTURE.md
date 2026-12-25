@@ -271,8 +271,8 @@ best alternative.
 | --- | --- |
 | Android | Picked files are read in place, because copying a large video first would need twice the space. Files are saved in Downloads, which needs a permission only on Android 10 and older. Long transfers use a [`connectedDevice` foreground service](https://developer.android.com/develop/background-work/services/fgs/service-types), whose documented uses include external devices reached over a network. |
 | iPhone | On hold. Declares `NSBonjourServices` and `NSLocalNetworkUsageDescription`. The screen stays awake during a transfer. |
-| Windows | The firewall may ask for permission the first time a device receives. |
-| Mac | The sandbox needs the network client, network server, Downloads and user-selected file entitlements. Unsigned test builds must use the older login keychain. |
+| Windows | The firewall may ask for permission the first time a device receives, which can need an administrator. The installer works for one user and needs none, so it cannot add the firewall rule itself. |
+| Mac | The sandbox needs the network client, network server, Downloads and user-selected file entitlements. Without a paid certificate, the app must use the older login keychain. |
 | Linux | Needs Avahi to find devices, and a keyring for the private key. |
 
 Received files go to a folder the user can open. Files are chosen with system

@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+    # Publishes a release.
+    tags: ['v*']
 
 permissions:
   contents: read
@@ -78,8 +80,12 @@ jobs:
             echo '::warning::Signed with a temporary key, so it cannot update an installed app.'
           fi
           unset SIGNING_KEY
+          # One file to install directly, and one that only Google Play accepts.
           flutter build apk --release --target-platform android-arm,android-arm64 --build-number ${{ github.run_number }}
-      - run: mv app/build/app/outputs/flutter-apk/app-release.apk FerryDrop-test.apk
+          flutter build appbundle --release --build-number ${{ github.run_number }}
+      - run: |
+          mv app/build/app/outputs/flutter-apk/app-release.apk FerryDrop.apk
+          mv app/build/app/outputs/bundle/release/app-release.aab FerryDrop-Google-Play.aab
       # An app signed with any other key could not update the installed one.
       - name: Check the signature
         if: env.HAS_KEY == 'true'
@@ -87,22 +93,28 @@ jobs:
           FINGERPRINT: 6d037217aa79b1fe1f8d41c29835f5e4af362adc19a36e036ad41c7fd73f1cd4
         run: |
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          "$tools/apksigner" verify --print-certs FerryDrop-test.apk | tee signature.txt
+          "$tools/apksigner" verify --print-certs FerryDrop.apk | tee signature.txt
           grep -q "certificate SHA-256 digest: $FINGERPRINT" signature.txt
+          jarsigner -verify FerryDrop-Google-Play.aab | grep -q 'jar verified'
+          keytool -printcert -jarfile FerryDrop-Google-Play.aab | tr -d : | grep -qi "SHA256 $FINGERPRINT"
       # Uploaded without a zip so that a phone can open the download directly.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: FerryDrop-test.apk
+          path: FerryDrop.apk
           archive: false
           if-no-files-found: error
           retention-days: 30
-      - run: flutter build apk --release --target-platform android-x64
-        working-directory: app
-      - run: .github/scripts/check-android-app.sh FerryDrop-test.apk app/build/app/outputs/flutter-apk/app-release.apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: FerryDrop-Google-Play.aab
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+      - run: .github/scripts/check-android-app.sh FerryDrop.apk FerryDrop-Google-Play.aab
         timeout-minutes: 15
 
-  # The downloads are for testing. Windows and macOS warn about them, because
-  # nothing is signed yet.
+  # Windows and macOS warn about these downloads, because signing them needs
+  # paid certificates.
   other-platforms:
     name: Compile for ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
@@ -133,20 +145,26 @@ jobs:
           $libraries = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT\*.dll"
           if (-not $libraries) { throw 'The Visual C++ libraries were not found' }
           Copy-Item $libraries app\build\windows\x64\runner\Release
+          $version = (Select-String app\pubspec.yaml -Pattern '^version: ([\d.]+)').Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" app\windows\installer.iss
+          if ($LASTEXITCODE) { throw 'The installer could not be made' }
       - if: matrix.name == 'Windows'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: FerryDrop-test-Windows
-          path: app/build/windows/x64/runner/Release
+          path: FerryDrop-Windows-Setup.exe
+          archive: false
           if-no-files-found: error
           retention-days: 30
+      - if: matrix.name == 'Windows'
+        shell: pwsh
+        run: .github/scripts/check-windows-installer.ps1 FerryDrop-Windows-Setup.exe
       # A tar file, because a zip would lose the permission to run the app.
       - if: matrix.name == 'Linux'
-        run: tar -czf FerryDrop-test-Linux.tar.gz --transform 's/^bundle/FerryDrop/' -C app/build/linux/x64/release bundle
+        run: tar -czf FerryDrop-Linux.tar.gz --transform 's/^bundle/FerryDrop/' -C app/build/linux/x64/release bundle
       - if: matrix.name == 'Linux'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: FerryDrop-test-Linux.tar.gz
+          path: FerryDrop-Linux.tar.gz
           archive: false
           if-no-files-found: error
           retention-days: 30
@@ -171,13 +189,43 @@ jobs:
         id: macos
         if: ${{ !cancelled() }}
         working-directory: app
-      # ditto keeps the links and permissions inside the app.
-      - run: ditto -c -k --keepParent app/build/macos/Build/Products/Release/*.app FerryDrop-test-Mac.zip
+      - run: .github/scripts/make-mac-installer.sh app/build/macos/Build/Products/Release/ferrydrop.app FerryDrop-Mac.dmg
         if: ${{ !cancelled() && steps.macos.outcome == 'success' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && steps.macos.outcome == 'success' }}
         with:
-          path: FerryDrop-test-Mac.zip
+          path: FerryDrop-Mac.dmg
           archive: false
           if-no-files-found: error
           retention-days: 30
+
+  release:
+    name: Collect the installers
+    needs: [check, large-file, android, other-platforms, apple]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          path: downloads
+          merge-multiple: true
+      - run: |
+          mkdir release
+          cd downloads
+          mv FerryDrop.apk FerryDrop-Windows-Setup.exe FerryDrop-Mac.dmg FerryDrop-Linux.tar.gz ../release
+          cd ../release
+          sha256sum * | tee SHA256SUMS.txt
+      # Only for a tag such as v0.8.0, which must match the app's version.
+      - if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          grep -q "^version: ${TAG#v}+" app/pubspec.yaml
+          gh release create "$TAG" release/* --verify-tag \
+            --title "FerryDrop ${TAG#v}" --notes-file .github/release-notes.md

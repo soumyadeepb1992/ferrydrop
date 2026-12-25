@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Checks that the APK for phones is signed correctly and installs on an emulated
-# Android 11 phone. Then opens the same app built for the emulator's own
-# processor, because the emulator cannot run all of the code for phones. There it
-# opens the QR scanner, receives a file and opens that file. Then it plays the
+# Android 11 phone. Then installs what Google Play would make for that phone from
+# the app bundle, because the emulator cannot run all of the code in the APK. There
+# it opens the QR scanner, receives a file and opens that file. Then it plays the
 # new phone in a move, and the old one.
 #
-# Usage: check-android-app.sh <APK for phones> <APK for the emulator>
+# Usage: check-android-app.sh <APK> <app bundle for Google Play>
 set -euo pipefail
 
 apk=$1
-emulator_apk=$2
+bundle=$2
 package=app.ferrydrop.transfer
 image='system-images;android-30;google_apis;x86_64'
 tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
@@ -21,7 +21,13 @@ mkdir -p "$ANDROID_AVD_HOME"
 
 "$tools/apksigner" verify --verbose --print-certs --min-sdk-version 24 "$apk"
 "$tools/aapt2" dump badging "$apk" |
-  grep -E '^(package|minSdk|sdkVersion|targetSdk|native-code)'
+  grep -E '^(package|minSdk|sdkVersion|targetSdk|native-code|uses-permission)'
+
+curl -sSfL -o bundletool.jar \
+  https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
+echo 'a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  bundletool.jar' |
+  sha256sum --check
+java -jar bundletool.jar validate --bundle "$bundle" >/dev/null
 
 # Lets this user run the emulator at full speed.
 sudo chmod a+rw /dev/kvm
@@ -35,7 +41,15 @@ echo 'disk.dataPartition.size=2G' >>"$config"
 "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio \
   -no-boot-anim -no-snapshot -gpu swiftshader_indirect >emulator.log 2>&1 &
 emulator=$!
-trap 'kill "$emulator" 2>/dev/null || true' EXIT
+clean_up() {
+  if [ "$1" != 0 ]; then
+    echo 'Failed. The last messages of the phone:'
+    "$adb" logcat -d -s flutter:V AndroidRuntime:E DEBUG:F ActivityManager:W | tail -60
+    "$adb" shell pidof "$package" || echo 'The app is closed.'
+  fi
+  kill "$emulator" 2>/dev/null || true
+}
+trap 'clean_up $?' EXIT
 
 for _ in $(seq 150); do
   if ! kill -0 "$emulator" 2>/dev/null; then
@@ -51,7 +65,13 @@ done
 
 "$adb" install --abi arm64-v8a "$apk"
 "$adb" uninstall "$package"
-"$adb" install "$emulator_apk"
+# Signed with a key for this check only, as Google Play signs with its own.
+keytool -genkeypair -keystore check.p12 -storepass android -alias check \
+  -keyalg RSA -dname CN=check
+java -jar bundletool.jar build-apks --bundle "$bundle" --output app.apks \
+  --connected-device --adb "$adb" \
+  --ks check.p12 --ks-pass pass:android --ks-key-alias check
+java -jar bundletool.jar install-apks --apks app.apks --adb "$adb"
 "$adb" logcat -c
 "$adb" shell am start -W -n "$package/.MainActivity"
 sleep 25
@@ -159,9 +179,10 @@ restart_app
 ./other_phone old 47653 "$picture" &
 old_phone=$!
 tap 'Codes match'
-tap Accept
-sleep 5
-tap Accept
+for _ in $(seq 6); do
+  sleep 4
+  tap Accept
+done
 wait "$old_phone"
 "$adb" shell 'cd /sdcard && find DCIM Pictures Documents Download -type f -name "moved*" \
   -exec stat -c "%n %Y" {} +' | LC_ALL=C sort | tee moved.txt

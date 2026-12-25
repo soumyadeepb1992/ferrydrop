@@ -9,7 +9,14 @@ import java.io.File
 import java.io.IOException
 
 /** Finds what can move to a new phone. Slow, so not for the main thread. */
-class PhoneContents(private val resolver: ContentResolver, private val cache: File) {
+class PhoneContents(private val resolver: ContentResolver, cache: File) {
+    private val contactsFile = File(cache, "Contacts.vcf")
+
+    init {
+        // From an earlier move. Nothing can be sending it when the app starts.
+        contactsFile.delete()
+    }
+
     /**
      * Every file in the folder that the user chose, with its path from the start
      * of the phone's storage. Hidden files are left out, because most of them
@@ -54,8 +61,7 @@ class PhoneContents(private val resolver: ContentResolver, private val cache: Fi
         resolver.query(Contacts.CONTENT_URI, arrayOf(Contacts.LOOKUP_KEY), null, null, null)
             ?.use { while (it.moveToNext()) it.getString(0)?.let(keys::add) }
         if (keys.isEmpty()) return null
-        val file = File(cache, "Contacts.vcf")
-        file.outputStream().use { output ->
+        contactsFile.outputStream().use { output ->
             // Android limits how long an address can be.
             keys.chunked(50).forEach { some ->
                 val uri = Uri.withAppendedPath(
@@ -68,9 +74,9 @@ class PhoneContents(private val resolver: ContentResolver, private val cache: Fi
             }
         }
         return mapOf(
-            "uri" to Uri.fromFile(file).toString(),
-            "path" to file.name,
-            "size" to file.length(),
+            "uri" to Uri.fromFile(contactsFile).toString(),
+            "path" to contactsFile.name,
+            "size" to contactsFile.length(),
             "count" to keys.size,
         )
     }

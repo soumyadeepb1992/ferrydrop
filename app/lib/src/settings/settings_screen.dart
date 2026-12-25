@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../nearby/identity.dart';
 import 'device_name_provider.dart';
+import 'privacy_policy_screen.dart';
 import 'theme_mode_provider.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -42,6 +43,16 @@ class SettingsScreen extends ConsumerWidget {
           ),
           title: const Text('FerryDrop'),
           subtitle: const Text('No account, ads, tracking or cloud server.'),
+        ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Privacy policy'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => const PrivacyPolicyScreen(),
+            ),
+          ),
         ),
       ],
     );
