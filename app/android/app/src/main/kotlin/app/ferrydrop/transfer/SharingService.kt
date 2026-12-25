@@ -20,6 +20,7 @@ import android.os.PowerManager
 class SharingService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    private var lastStart = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -34,14 +35,24 @@ class SharingService : Service() {
         } else {
             startForeground(NOTIFICATION, notification)
         }
-        if (wakeLock == null) acquireLocks()
+        lastStart = startId
+        running = this
+        if (!isNeeded) {
+            finish()
+        } else if (wakeLock == null) {
+            acquireLocks()
+        }
         return START_NOT_STICKY
     }
 
+    /** Stops, unless Android still has to deliver another start. */
+    private fun finish() = stopSelf(lastStart)
+
     // The user swiped the app away, which also stops the Dart code.
-    override fun onTaskRemoved(rootIntent: Intent?) = stopSelf()
+    override fun onTaskRemoved(rootIntent: Intent?) = stop()
 
     override fun onDestroy() {
+        running = null
         wakeLock?.release()
         wifiLock?.release()
         super.onDestroy()
@@ -90,7 +101,12 @@ class SharingService : Service() {
         private const val CHANNEL = "sharing"
         private const val NOTIFICATION = 1
 
+        // Only used on the main thread.
+        private var isNeeded = false
+        private var running: SharingService? = null
+
         fun start(context: Context) {
+            isNeeded = true
             val intent = Intent(context, SharingService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
@@ -99,8 +115,14 @@ class SharingService : Service() {
             }
         }
 
-        fun stop(context: Context) {
-            context.stopService(Intent(context, SharingService::class.java))
+        /**
+         * A short transfer can end before the service has started. Android closes
+         * the whole app if a service is stopped before it shows its notification,
+         * so in that case the service stops itself right after that.
+         */
+        fun stop() {
+            isNeeded = false
+            running?.finish()
         }
     }
 }

@@ -51,7 +51,7 @@ class MainActivity : FlutterActivity() {
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         // The Dart code stops with the engine, so nothing is left to keep alive.
-        SharingService.stop(this)
+        SharingService.stop()
         files.closeAll()
         super.cleanUpFlutterEngine(flutterEngine)
     }
@@ -70,7 +70,7 @@ class MainActivity : FlutterActivity() {
                 result.success(null)
             }
             "stopKeepingAwake" -> {
-                SharingService.stop(this)
+                SharingService.stop()
                 result.success(null)
             }
             "showInGallery" -> {

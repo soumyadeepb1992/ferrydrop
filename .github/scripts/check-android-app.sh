@@ -41,7 +41,15 @@ echo 'disk.dataPartition.size=2G' >>"$config"
 "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio \
   -no-boot-anim -no-snapshot -gpu swiftshader_indirect >emulator.log 2>&1 &
 emulator=$!
-trap 'kill "$emulator" 2>/dev/null || true' EXIT
+clean_up() {
+  if [ "$1" != 0 ]; then
+    echo 'Failed. The last messages of the phone:'
+    "$adb" logcat -d -s flutter:V AndroidRuntime:E DEBUG:F ActivityManager:W | tail -60
+    "$adb" shell pidof "$package" || echo 'The app is closed.'
+  fi
+  kill "$emulator" 2>/dev/null || true
+}
+trap 'clean_up $?' EXIT
 
 for _ in $(seq 150); do
   if ! kill -0 "$emulator" 2>/dev/null; then
@@ -172,8 +180,10 @@ restart_app
 old_phone=$!
 tap 'Codes match'
 tap Accept
-sleep 5
-tap Accept
+for _ in $(seq 6); do
+  sleep 4
+  tap Accept
+done
 wait "$old_phone"
 "$adb" shell 'cd /sdcard && find DCIM Pictures Documents Download -type f -name "moved*" \
   -exec stat -c "%n %Y" {} +' | LC_ALL=C sort | tee moved.txt
