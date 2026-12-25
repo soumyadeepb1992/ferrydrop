@@ -11,4 +11,4 @@ PRODUCT_NAME = ferrydrop
 PRODUCT_BUNDLE_IDENTIFIER = app.ferrydrop.transfer
 
 // The copyright displayed in application information
-PRODUCT_COPYRIGHT = Copyright © 2026 FerryDrop. All rights reserved.
+PRODUCT_COPYRIGHT = Copyright © 2026 DeepCraft. All rights reserved.

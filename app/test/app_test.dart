@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:ferrydrop/src/brand/deepcraft.dart';
 import 'package:ferrydrop/src/common/format.dart';
 import 'package:ferrydrop/src/nearby/app_receiver.dart';
 import 'package:ferrydrop/src/nearby/connect_dialog.dart';
@@ -372,6 +373,49 @@ void main() {
       final other = 'ab' * 31 + 'cd';
       await scan(tester, exampleInvite, sender: _FakeSender(other));
       expect(find.textContaining('A different device'), findsOneWidget);
+    });
+  });
+
+  group('the DeepCraft animation', () {
+    Future<void> start(WidgetTester tester, {bool isStill = false}) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          FakeAccessibilityFeatures(disableAnimations: isStill);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await tester.pumpWidget(
+        const DeepCraftSplash(child: MaterialApp(home: Text('Home'))),
+      );
+    }
+
+    Finder animation() => find.descendant(
+      of: find.byType(DeepCraftSplash),
+      matching: find.byType(Image),
+    );
+
+    testWidgets('gives way to the app', (tester) async {
+      await start(tester);
+      expect(animation(), findsOneWidget);
+      // Longer than the limit that applies if the picture cannot be read.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(animation(), findsNothing);
+      expect(find.text('Home'), findsOneWidget);
+    });
+
+    testWidgets('ends with a tap', (tester) async {
+      await start(tester);
+      await tester.tapAt(const Offset(100, 100));
+      await tester.pumpAndSettle();
+      expect(animation(), findsNothing);
+    });
+
+    testWidgets('does not move if the user turned animations off', (
+      tester,
+    ) async {
+      await start(tester, isStill: true);
+      final image = tester.widget<Image>(animation()).image as AssetImage;
+      expect(image.assetName, contains('still'));
     });
   });
 

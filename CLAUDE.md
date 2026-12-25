@@ -4,6 +4,11 @@ Flutter app for sending files directly between nearby devices. Read
 `docs/ARCHITECTURE.md` before changing the protocol, and `docs/PLAN.md` for the
 current milestone.
 
+The owner publishes everything they make under the name **DeepCraft**. Their
+animation plays when the app starts and their logo is in the corner of the main
+screens. Both are in `app/assets/deepcraft`. The splash is made from the owner's
+video, so do not redraw it.
+
 ## Layout
 
 - `packages/ferrydrop_engine`: the transfer engine. Pure Dart. Never import
