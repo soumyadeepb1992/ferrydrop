@@ -169,6 +169,15 @@ void main() {
         isInterrupted: true,
       ),
       Transfer(
+        id: 4,
+        isIncoming: false,
+        deviceName: 'Phone',
+        title: 'Talk.mp3',
+        totalBytes: 9000000,
+        movedBytes: 5000000,
+        isChecking: true,
+      ),
+      Transfer(
         id: 1,
         isIncoming: true,
         deviceName: 'Tablet',
@@ -183,6 +192,10 @@ void main() {
     expect(find.textContaining('Tablet cannot be reached'), findsOneWidget);
     expect(
       find.textContaining('Continues at 3.0 MB of 9.0 MB'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Checking the 5.0 MB that already arrived'),
       findsOneWidget,
     );
     await tester.tap(find.text('Try again'));

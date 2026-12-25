@@ -101,14 +101,37 @@ sequenceDiagram
 - Both sides compute SHA-256 as the bytes pass, so no file is read twice.
 - The receiver writes to a temporary file and renames it only after the checksum
   matches. It never replaces an existing file.
-- After a lost connection, the sender tries again up to five times, waiting
-  longer each time. It asks how many bytes the receiver has and continues from
-  there. It re-reads the earlier part of its file for the checksum, but does not
-  send it again.
+- After a lost connection, the sender keeps trying for ten minutes, at most ten
+  seconds apart. It also looks for the receiver's new address, since Wi-Fi can
+  hand out another one. It asks how many bytes the receiver has and continues
+  from there. It re-reads the earlier part of its file for the checksum, but
+  does not send it again.
 - If the original changes during a transfer, the transfer stops.
-- Resuming after either app has been closed comes in milestone 6.
+- If either app is closed, the transfer can still continue. See below.
 - The receiver enforces the offered sizes, so a sender cannot fill the disk
   after a small offer.
+
+### Continuing after an app was closed
+
+The receiver keeps unfinished files in `.ferrydrop-partial`, in a folder named
+after a hash of the sender's fingerprint and the offered names and sizes. So the
+same files from the same device find what they left behind. `progress.jsonl` in
+that folder lists the accepted transfer ID and the files already saved.
+
+- **The receiver was closed:** the sender offers the same transfer ID again. The
+  receiver continues without asking, because its user has already accepted that
+  transfer. "Try again" on the sender does the same.
+- **The sender was closed:** it has forgotten the files, since Android does not
+  let it reopen them. When its user picks them again, they arrive as a new
+  transfer. The receiver asks again and says how much is already there.
+- The receiver reads the partial data back once for the checksum. Until then it
+  answers `busy`, and the sender asks again.
+- Names and sizes do not prove that a file is still the same. The checksum of
+  the whole file does. If it differs, the receiver starts that file again, or
+  keeps the earlier copy and saves the new one beside it.
+- Unfinished transfers are deleted after seven days, when their space is needed
+  or when either person cancels.
+- A browser cannot do this, because it has a new identity each time.
 
 ### Speed
 
@@ -148,8 +171,21 @@ The other device may be hostile. File names pass through `safeFileName` or
 `safeRelativePath`, which stop path traversal, names reserved by Windows, and
 invisible characters that disguise a file's extension.
 
-Every offer of files needs a yes. Texts from paired devices appear at once, but
+Every new transfer needs a yes. Texts from paired devices appear at once, but
 as plain text without links to tap.
+
+Opening a received file is the user's choice, but its name and contents are the
+sender's. On a computer, FerryDrop opens only pictures, sound, video and
+documents without macros, from a fixed list. Anything else could be a program,
+so it is only shown in its folder. On Android, other apps get read access to
+that one file, and app packages are not opened.
+
+## History
+
+The history is a file in the app's own folder: names, sizes, times, the other
+device's name and where received files are. It never leaves the device and holds
+at most 300 transfers. Clearing it does not delete any files. It also lists what
+a browser downloaded, but not texts.
 
 ## Browser mode
 

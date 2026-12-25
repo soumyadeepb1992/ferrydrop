@@ -37,6 +37,7 @@ class Transfer {
     this.elapsed = Duration.zero,
     this.resumedBytes = 0,
     this.isInterrupted = false,
+    this.isChecking = false,
     this.fileCount = 1,
     this.paths = const [],
     this.canSendAgain = false,
@@ -64,6 +65,9 @@ class Transfer {
   /// Whether the connection was lost. The transfer continues by itself if the
   /// other device returns.
   final bool isInterrupted;
+
+  /// Whether a continued transfer is still reading what had already arrived.
+  final bool isChecking;
   final int fileCount;
 
   /// Where the received files are, once done.
@@ -215,7 +219,7 @@ class _Tracked {
   });
 
   /// A receiver cannot tell a lost connection from a slow one at once.
-  static const _silence = Duration(seconds: 5);
+  static const _silence = Duration(seconds: 4);
 
   final String id;
 
@@ -285,11 +289,21 @@ class _Tracked {
 
   Transfer describe(int id) {
     final accepted = isAccepted();
+    final isMoving = accepted && !hasEnded;
+    final isSilent = isMoving && _sinceProgress.elapsed >= _silence;
+    final moved = movedBytes();
+    final resumed = resumedBytes();
+    // Neither device sends anything while one of them checks what has already
+    // arrived, which takes a while for a large file.
+    final isChecking =
+        isSilent &&
+        switch (isReconnecting) {
+          null => moved == resumed && resumed > 0,
+          final isReconnecting => !isReconnecting(),
+        };
     final isInterrupted =
-        !hasEnded &&
-        accepted &&
-        (isReconnecting?.call() ?? _sinceProgress.elapsed >= _silence);
-    if (accepted && !hasEnded && !isInterrupted) {
+        isMoving && !isChecking && (isReconnecting?.call() ?? isSilent);
+    if (isMoving && !isChecking && !isInterrupted) {
       _watch.start();
     } else {
       _watch.stop();
@@ -300,12 +314,13 @@ class _Tracked {
       deviceName: deviceName,
       title: _title,
       totalBytes: totalBytes,
-      movedBytes: movedBytes(),
+      movedBytes: moved,
       state: _end ?? (accepted ? TransferState.moving : TransferState.waiting),
       failure: _failure,
       elapsed: _watch.elapsed,
-      resumedBytes: resumedBytes(),
+      resumedBytes: resumed,
       isInterrupted: isInterrupted,
+      isChecking: isChecking,
       fileCount: names.length,
       paths: [for (final file in _files) file.path],
       canSendAgain:

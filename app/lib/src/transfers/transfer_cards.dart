@@ -52,6 +52,8 @@ class _TransferCard extends StatelessWidget {
         'Waiting for $name. Continues at ${formatSize(transfer.movedBytes)} of '
             '${formatSize(transfer.totalBytes)} once both devices are on the '
             'same Wi-Fi with FerryDrop open.',
+      TransferState.moving when transfer.isChecking =>
+        'Checking the ${formatSize(transfer.movedBytes)} that already arrived',
       TransferState.moving => _progress,
       TransferState.done when transfer.isIncoming =>
         'Saved in Downloads, under FerryDrop',
