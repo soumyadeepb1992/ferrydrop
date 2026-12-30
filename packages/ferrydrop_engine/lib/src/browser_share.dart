@@ -15,6 +15,7 @@ import 'receiver_requests.dart';
 import 'request_handling.dart';
 import 'sendable_file.dart';
 import 'transfer_inbox.dart';
+import 'zip_stream.dart';
 
 /// How a browser can connect. It works once, for a limited time.
 class BrowserInvite {
@@ -225,6 +226,9 @@ class BrowserShare {
     switch (path) {
       case ['api', 'files'] when request.method == 'GET':
         return (HttpStatus.ok, _listFiles());
+      case ['api', 'all-files'] when request.method == 'GET':
+        await _sendAllFiles(request.response);
+        return null;
       case ['api', 'files', final id] when request.method == 'GET':
         await _sendFile(request, id);
         return null;
@@ -350,20 +354,53 @@ class BrowserShare {
           'bytes $start-${end - 1}/${file.size}',
         );
     }
-    final name = Uri.encodeComponent(file.path.split('/').last);
+    response.headers
+      ..contentType = ContentType.binary
+      ..set(HttpHeaders.acceptRangesHeader, 'bytes')
+      ..set(HttpHeaders.etagHeader, '"$id"');
+    await _download(
+      response,
+      file.path.split('/').last,
+      end - start,
+      end > start ? _read(id, file, start, end) : const Stream.empty(),
+    );
+  }
+
+  /// Sends every file as one zip file. An iPhone would otherwise ask about each
+  /// file, and browsers cannot save several files in one go.
+  Future<void> _sendAllFiles(HttpResponse response) {
+    final zip = ZipStream([
+      for (final MapEntry(key: id, value: file) in _files.entries)
+        (
+          path: file.path,
+          size: file.size,
+          modified: file.modified,
+          open: () => _read(id, file, 0, file.size),
+        ),
+    ]);
+    response.headers
+      ..contentType = ContentType('application', 'zip')
+      ..set(HttpHeaders.acceptRangesHeader, 'none');
+    return _download(response, 'FerryDrop.zip', zip.length, zip.read());
+  }
+
+  Future<void> _download(
+    HttpResponse response,
+    String name,
+    int length,
+    Stream<List<int>> content,
+  ) async {
+    final encoded = Uri.encodeComponent(name).replaceAll("'", '%27');
     response
       ..bufferOutput = false
-      ..contentLength = end - start
-      ..headers.contentType = ContentType.binary
-      ..headers.set(HttpHeaders.acceptRangesHeader, 'bytes')
-      ..headers.set(HttpHeaders.etagHeader, '"$id"')
+      ..contentLength = length
       ..headers.set(
         'Content-Disposition',
-        "attachment; filename*=UTF-8''${name.replaceAll("'", '%27')}",
+        "attachment; filename*=UTF-8''$encoded",
       );
     _downloads++;
     try {
-      if (end > start) await response.addStream(_read(id, file, start, end));
+      await response.addStream(content);
       await response.close();
     } finally {
       _downloads--;
