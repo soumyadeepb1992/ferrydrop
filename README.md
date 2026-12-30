@@ -58,7 +58,8 @@ with a green tick under **Actions**, and find the same files under **Artifacts**
    same six digits. Or choose **Show a QR code** under **Receive** on one, and
    **Scan a QR code** under **Send** on the other, which must be a phone.
 3. If the other device does not have FerryDrop, use its browser instead, and follow
-   the steps on the screen.
+   the steps on the screen. **Download all** there saves every file at once, in one
+   zip file. An iPhone or iPad can also save photos and videos straight to Photos.
 
 Received files are in Downloads, in the FerryDrop folder. Tap one under
 **Receive** or **History** to open it in its usual app.

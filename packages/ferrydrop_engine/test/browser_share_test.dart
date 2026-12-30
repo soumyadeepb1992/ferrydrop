@@ -303,6 +303,57 @@ void main() {
       expect(body, isEmpty);
     });
 
+    test('sends all files as one zip file', () async {
+      final files = [
+        memoryFile('Trip/छुट्टी.jpg', content),
+        memoryFile('a.txt', [1, 2, 3]),
+        memoryFile('A.txt', [4]),
+        memoryFile('empty.txt', []),
+        // Ends exactly where a block does.
+        memoryFile('block.bin', someBytes(65535)),
+      ];
+      share.addFiles(files);
+      final (response, body) = await browser.request('GET', '/api/all-files');
+      expect(response.contentLength, body.length);
+      expect(
+        response.headers.value('content-disposition'),
+        "attachment; filename*=UTF-8''FerryDrop.zip",
+      );
+      final zip = File('${folder.path}/FerryDrop.zip')..writeAsBytesSync(body);
+      final unpacked = await tempFolder();
+      final result = Platform.isMacOS
+          // Stricter than unzip, like the programs that people open it with.
+          ? await Process.run('ditto', ['-xk', zip.path, unpacked.path])
+          : await Process.run('unzip', ['-q', zip.path, '-d', unpacked.path]);
+      expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
+      expect(
+        {
+          for (final file in unpacked.listSync(recursive: true))
+            if (file is File)
+              file.path.substring(unpacked.path.length + 1): file
+                  .readAsBytesSync(),
+        },
+        {
+          'Trip/छुट्टी.jpg': content,
+          'a.txt': [1, 2, 3],
+          'A (1).txt': [4],
+          'empty.txt': isEmpty,
+          'block.bin': someBytes(65535),
+        },
+      );
+      expect(share.files.keys.map(share.sentBytes), [200000, 3, 1, 0, 65535]);
+    }, testOn: 'linux || mac-os');
+
+    test('does not finish a zip file if one of its files changed', () async {
+      share.addFiles([
+        SendableFile(path: 'a.bin', size: 3, open: (_) => Stream.value([1, 2])),
+      ]);
+      await expectLater(
+        browser.request('GET', '/api/all-files'),
+        throwsA(isA<HttpException>()),
+      );
+    });
+
     test('stops offering a removed file', () async {
       share.addFiles([memoryFile('a.bin', content)]);
       final id = share.files.keys.single;

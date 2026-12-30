@@ -68,6 +68,8 @@ small { color: var(--quiet); display: block; }
 progress { width: 100%; height: 12px; accent-color: var(--main); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .bad { color: var(--bad); }
+#all p { margin: 8px 0 12px; }
+#all p:empty { display: none; }
 </style>
 </head>
 <body>
@@ -102,6 +104,14 @@ progress { width: 100%; height: 12px; accent-color: var(--main); }
   <section>
     <h2>Get files</h2>
     <p id="empty">Files that the other person chooses will appear here.</p>
+    <div id="all" hidden>
+      <div class="actions">
+        <a id="downloadAll" class="button" href="/api/all-files" download="FerryDrop.zip"></a>
+        <button id="savePhotos" class="quiet" hidden></button>
+      </div>
+      <p id="allHint"></p>
+      <p id="photoStatus" role="status"></p>
+    </div>
     <ul id="files"></ul>
   </section>
   <section id="texts" hidden>
@@ -271,13 +281,14 @@ Sha256.k = new Int32Array([
 
 let stopSending = null;
 let downloading = false;
+let loadingPhotos = false;
 let lock = null;
 let isLocking = false;
 
 async function keepAwake() {
   if (isLocking) return;
   isLocking = true;
-  const wanted = () => (stopSending || downloading) && !document.hidden;
+  const wanted = () => (stopSending || downloading || loadingPhotos) && !document.hidden;
   try {
     if (wanted() && (!lock || lock.released)) {
       lock = await navigator.wakeLock.request('screen');
@@ -335,6 +346,7 @@ async function refresh() {
   shown = key;
   showTexts(texts);
   $('empty').hidden = files.length > 0;
+  showAll(files);
   $('files').replaceChildren(...files.map((file) => {
     const item = document.createElement('li');
     const text = document.createElement('div');
@@ -352,6 +364,113 @@ async function refresh() {
     return item;
   }));
 }
+
+function showAll(files) {
+  const total = files.reduce((sum, file) => sum + file.size, 0);
+  $('downloadAll').hidden = $('allHint').hidden = files.length < 2;
+  $('downloadAll').textContent = `Download all ${files.length} files`;
+  $('allHint').textContent = `One zip file, ${formatSize(total)}. ` + (isApple
+    ? 'Open it in the Files app to unpack it.' : 'Open it to unpack it.');
+  offerPhotos(files);
+  $('all').hidden = files.length < 2 && $('savePhotos').hidden;
+}
+
+// Saving photos on an iPhone or iPad. Only the system's share menu can put them
+// in Photos. It needs the files in memory, so they go in small groups.
+
+const isApple = /iPhone|iPad/.test(navigator.userAgent) ||
+  // An iPad says that it is a Mac.
+  (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const photoTypes = {
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif',
+  heic: 'image/heic', heif: 'image/heif', webp: 'image/webp',
+  mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime',
+};
+const maxGroupFiles = 30;
+const maxGroupBytes = 150e6;
+const savedPhotos = new Set();
+let photos = [];
+let group = [];
+let ready = null;
+
+const typeOf = (file) => photoTypes[file.name.split('.').pop().toLowerCase()];
+
+function canSave(files) {
+  try {
+    return navigator.canShare({ files });
+  } catch {
+    return false;
+  }
+}
+
+function offerPhotos(files) {
+  photos = !isApple ? [] : files.filter((file) => typeOf(file) &&
+    file.size <= maxGroupBytes &&
+    canSave([new File([''], 'a.' + file.name.split('.').pop(), { type: typeOf(file) })]));
+  if (!loadingPhotos && !ready) nextPhotos();
+}
+
+function nextPhotos() {
+  const left = photos.filter((file) => !savedPhotos.has(file.id));
+  let bytes = 0;
+  group = left.slice(0, maxGroupFiles).filter((file) => (bytes += file.size) <= maxGroupBytes);
+  const button = $('savePhotos');
+  button.hidden = !group.length;
+  button.disabled = false;
+  button.textContent = `Save ${savedPhotos.size ? 'the next ' : ''}` +
+    `${group.length} to Photos`;
+}
+
+async function loadPhotos() {
+  loadingPhotos = true;
+  keepAwake();
+  $('savePhotos').disabled = true;
+  const loaded = [];
+  try {
+    for (const [index, file] of group.entries()) {
+      $('photoStatus').textContent = `Loading ${index + 1} of ${group.length}…`;
+      const response = await fetch('/api/files/' + file.id);
+      if (!response.ok) throw Error('unreadable');
+      loaded.push(new File([await response.arrayBuffer()],
+        file.name.split('/').pop(), { type: typeOf(file) }));
+    }
+    ready = loaded;
+  } catch {
+    $('photoStatus').textContent =
+      'The photos could not be loaded. Please try again, or use Download all.';
+  }
+  loadingPhotos = false;
+  keepAwake();
+  $('savePhotos').disabled = false;
+}
+
+$('savePhotos').onclick = async () => {
+  if (!ready) await loadPhotos();
+  if (!ready) return;
+  $('photoStatus').textContent = '';
+  $('savePhotos').disabled = true;
+  try {
+    await navigator.share({ files: ready });
+    group.forEach((file) => savedPhotos.add(file.id));
+    ready = null;
+    nextPhotos();
+    $('photoStatus').textContent = $('savePhotos').hidden
+      ? 'All photos and videos were handed over.' : '';
+  } catch (error) {
+    $('savePhotos').disabled = false;
+    if (error.name === 'AbortError') {
+      // The person closed the menu.
+    } else if (error.name === 'NotAllowedError') {
+      // Loading took so long that Safari wants another tap.
+      $('savePhotos').textContent = 'Open the save menu';
+      $('photoStatus').textContent = 'Ready. Tap again, then choose Save Images or Save Items.';
+    } else {
+      ready = null;
+      nextPhotos();
+      $('photoStatus').textContent = 'This did not work here. Please use Download all.';
+    }
+  }
+};
 
 function showTexts(texts) {
   $('texts').hidden = !texts.length;

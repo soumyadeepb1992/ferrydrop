@@ -236,6 +236,12 @@ while the user is sharing, and still asks before accepting files.
 - **Sending to the app:** the page sends each file in 8 MB pieces with a SHA-256
   checksum. The app treats them like files from another app, with the same
   questions, checks and resuming.
+- **Getting all files at once:** `GET /api/all-files` sends one zip file, made
+  while it is being sent, so it needs no space on the sender. The files are not
+  compressed. An interrupted zip file starts again, unlike a single file.
+- **Photos on an iPhone or iPad:** a page can put files in Photos only through the
+  system's share menu, which needs them in memory. So the page offers them in
+  groups of up to 30 files and 150 MB. Larger videos have their own button.
 - **Getting files from the app:** the browser's own download manager is used, so
   size is not limited and interrupted downloads can continue. The page cannot
   check these with SHA-256, so they rely on the encryption to detect damage.

@@ -183,6 +183,9 @@ jobs:
         with:
           flutter-version-file: .fvmrc
           cache: true
+      # A Mac is strict about zip files, as an iPhone is.
+      - run: dart test test/browser_share_test.dart --name zip
+        working-directory: packages/ferrydrop_engine
       - run: flutter build ios --release --no-codesign
         working-directory: app
       - run: flutter build macos --release
